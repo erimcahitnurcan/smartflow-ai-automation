@@ -64,16 +64,18 @@ if ($created.Status -eq 201) {
     Write-Host ("      ({0}/{1} in {2:N1}s)" -f $created.Json.category, $created.Json.priority, $watch.Elapsed.TotalSeconds)
 }
 
-# --- Webhook: invalid input must be rejected with 400 and a message, before calling the LLM ---
+# --- Webhook: invalid input must be rejected with 400 and a clean message, before calling the LLM ---
+# The message is compared exactly, so internal details such as n8n's " [line N]" suffix fail the check.
+$missingText = 'The request body must contain a non-empty "text" field.'
 $invalidInputs = [ordered]@{
-    'empty text'           = '{"text":"   "}'
-    'missing text'         = '{"senderEmail":"customer@example.com"}'
-    'text over 5000 chars' = ('{"text":"' + ('a' * 5001) + '"}')
-    'malformed email'      = '{"text":"Hello","senderEmail":"not-an-email"}'
+    'empty text'           = @{ Body = '{"text":"   "}'; Error = $missingText }
+    'missing text'         = @{ Body = '{"senderEmail":"customer@example.com"}'; Error = $missingText }
+    'text over 5000 chars' = @{ Body = ('{"text":"' + ('a' * 5001) + '"}'); Error = '"text" must be at most 5000 characters.' }
+    'malformed email'      = @{ Body = '{"text":"Hello","senderEmail":"not-an-email"}'; Error = '"senderEmail" must be a valid email address.' }
 }
 foreach ($case in $invalidInputs.GetEnumerator()) {
-    $result = Invoke-Json POST $WebhookUrl $case.Value
-    Test-Check "Webhook rejects $($case.Key) with 400 and an error message" ($result.Status -eq 400 -and $result.Json.error) "status $($result.Status): $($result.Raw)"
+    $result = Invoke-Json POST $WebhookUrl $case.Value.Body
+    Test-Check "Webhook rejects $($case.Key) with 400 and the expected message" ($result.Status -eq 400 -and $result.Json.error -ceq $case.Value.Error) "status $($result.Status): $($result.Raw)"
 }
 
 Write-Host ''

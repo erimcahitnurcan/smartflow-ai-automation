@@ -117,7 +117,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ error: typeof $json.error === 'string' ? $json.error : ($json.error?.message ?? 'Invalid request.') }) }}",
+        "responseBody": "={{ JSON.stringify({ error: (typeof $json.error === 'string' ? $json.error : ($json.error?.message ?? 'Invalid request.')).replace(/\\s*\\[line \\d+\\]$/, '') }) }}",
         "options": {
           "responseCode": 400
         }

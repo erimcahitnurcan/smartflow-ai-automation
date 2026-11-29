@@ -1,26 +1,258 @@
 # SmartFlow
 
-AI-powered support request classification and workflow automation.
+[![CI](https://github.com/erimcahitnurcan/smartflow-ai-automation/actions/workflows/ci.yml/badge.svg)](https://github.com/erimcahitnurcan/smartflow-ai-automation/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-SmartFlow receives support requests through an n8n webhook, classifies them with an LLM
-(category, priority, summary, suggested action), validates the result, and stores it
-via an ASP.NET Core REST API in SQLite.
+AI-powered support request classification with n8n, a local LLM and an ASP.NET Core API.
 
-> **Status:** 🚧 Work in progress – Phase 1 (planning) completed.
+A customer support request arrives at an n8n webhook. A local LLM (Ollama, `llama3.2:3b`) classifies it
+into **category**, **priority**, a one-sentence **summary** and a **suggested action** for the support agent.
+The SmartFlow API validates that result again and stores it in SQLite. Everything runs locally with
+Docker Compose; no cloud account or API key for an AI provider is needed.
+
+```http
+POST http://localhost:5678/webhook/support-request
+{ "text": "Since this morning every invoice fails with error 500 and we cannot bill customers.", "senderEmail": "customer@example.com" }
+```
+
+A real response from the local stack (classified in about 9 seconds on a laptop CPU):
+
+```json
+{
+  "id": "e0402e88-409d-4f7d-8823-20cadb04a600",
+  "originalText": "Since this morning every invoice fails with error 500 and we cannot bill customers.",
+  "senderEmail": "customer@example.com",
+  "category": "Billing",
+  "priority": "High",
+  "summary": "Invoices failing with error 500, unable to bill customers",
+  "suggestedAction": "Check the server logs for error 500 and investigate the cause of the issue, escalate to the development team for assistance",
+  "modelName": "llama3.2:3b",
+  "createdAtUtc": "2026-11-29T21:40:25.869056Z"
+}
+```
+
+## Highlights
+
+- **LLM output is treated as untrusted input.** The model is forced into a JSON schema
+  (Ollama structured outputs, `temperature: 0`), and the API validates every field again before anything is saved.
+- **Clear HTTP contract.** The webhook answers `201` with the stored record, `400` for invalid input
+  (checked before the LLM is called) and `502` when classification or saving fails.
+- **The model was chosen by measurement**, not by guess: three local models compared on 15 labeled requests
+  in English, German and Turkish ([eval/](eval/README.md)).
+- **Tested on three levels:** 49 unit and integration tests, an end-to-end smoke test against the running stack,
+  and CI on every pull request (build with warnings as errors, tests, Docker image build).
+- **Local-first and private by default:** all ports are bound to `127.0.0.1`, secrets live only in `.env`,
+  and n8n telemetry is disabled.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client(["Client"])
+    subgraph compose["Docker Compose (ports bound to 127.0.0.1)"]
+        n8n["n8n workflow<br/>validate input, build prompt"]
+        ollama["Ollama<br/>llama3.2:3b"]
+        api["SmartFlow.Api<br/>ASP.NET Core, .NET 10"]
+        db[("SQLite<br/>Docker volume")]
+    end
+
+    client -- "POST /webhook/support-request" --> n8n
+    n8n -- "chat request with JSON schema" --> ollama
+    n8n -- "POST /api/requests (X-Api-Key)" --> api
+    api -- "EF Core" --> db
+    client -- "GET /api/requests" --> api
+```
+
+1. n8n checks the input (`text` 1–5000 characters, optional valid `senderEmail`) and answers `400` if it is invalid.
+2. n8n sends the text with the system prompt and the output schema to Ollama (one retry on failure).
+3. n8n parses the JSON answer and posts it to the API with the `X-Api-Key` header.
+4. The API validates the payload with the same rules (`400` with problem details if invalid), stores it and returns `201`.
+5. n8n returns the stored record to the client. Any failure in steps 2–4 becomes a `502`.
+
+More detail: [docs/architecture.md](docs/architecture.md) · webhook contract: [n8n/README.md](n8n/README.md)
+
+### The n8n workflow
+
+![n8n workflow: webhook, build LLM request, classify with Ollama, parse output, save to the SmartFlow API, respond; error outputs lead to 400 and 502 responses](docs/images/n8n-workflow.png)
+
+A successful execution (about 7 seconds on a laptop CPU):
+
+![Successful n8n execution: every node on the success path is green](docs/images/n8n-execution.png)
 
 ## Tech stack
-ASP.NET Core (.NET 10, C#) · EF Core · SQLite · n8n · Docker Compose · Ollama / Claude API
 
-## Documentation
-- [Architecture](docs/architecture.md)
-- [n8n workflows](n8n/README.md)
-- [Model evaluation](eval/README.md)
+| Area | Technology |
+|---|---|
+| API | ASP.NET Core Minimal API, .NET 10, C# |
+| Data | EF Core with SQLite (migrations) |
+| Workflow | n8n 2.49 (webhook, Code and HTTP Request nodes) |
+| LLM | Ollama 0.40 with `llama3.2:3b`, structured JSON output |
+| Tests | xUnit, `WebApplicationFactory` integration tests, PowerShell smoke test |
+| Delivery | Docker, Docker Compose, GitHub Actions |
+
+## Quick start
+
+**Requirements:** Docker Desktop (or Docker Engine with Compose v2) and about 15 GB of free disk space
+(Docker images of Ollama and n8n plus the 2 GB model). 16 GB RAM is enough; no GPU is required.
+The commands below are PowerShell; on Linux or macOS use the equivalent shell commands.
+
+**1. Clone and create the `.env` file**
+
+```powershell
+git clone https://github.com/erimcahitnurcan/smartflow-ai-automation.git
+cd smartflow-ai-automation
+Copy-Item .env.example .env
+```
+
+Replace both placeholder secrets in `.env` (`SMARTFLOW_API_KEY`, `N8N_ENCRYPTION_KEY`) with long random values.
+This prints a suitable value; run it once per secret:
+
+```powershell
+$bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes); -join ($bytes | ForEach-Object { $_.ToString('x2') })
+```
+
+**2. Start the stack and download the model (once)**
+
+```powershell
+docker compose up -d
+docker compose exec ollama ollama pull llama3.2:3b
+```
+
+The model is pulled inside the Ollama container, so it does not interfere with an Ollama installed on the host.
+
+| Service | URL |
+|---|---|
+| SmartFlow API | http://localhost:8080 (health: `/health`) |
+| n8n | http://localhost:5678 |
+| Ollama | http://localhost:11435 (host port; n8n uses `http://ollama:11434` inside Docker) |
+
+**3. Set up n8n**
+
+1. Open http://localhost:5678 and create the local owner account (first start only).
+2. Import the workflow:
+
+   ```powershell
+   docker compose cp n8n/workflows/smartflow-classify-support-request.json n8n:/tmp/workflow.json
+   docker compose exec n8n n8n import:workflow --input=/tmp/workflow.json
+   ```
+
+3. **Credentials → Create credential → Header Auth**, named `SmartFlow API key`,
+   with name `X-Api-Key` and the `SMARTFLOW_API_KEY` value from your `.env` as value.
+4. Open the workflow, select this credential in the **Save to SmartFlow API** node and click **Publish**.
+
+**4. Send a request**
+
+```powershell
+$body = @{ text = 'I was charged twice for my subscription this month.'; senderEmail = 'customer@example.com' } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:5678/webhook/support-request -ContentType 'application/json' -Body $body
+```
+
+On a CPU without GPU one classification takes roughly 10–35 seconds; the first request also loads the model.
+Stored requests can be listed and filtered:
+
+```powershell
+Invoke-RestMethod 'http://localhost:8080/api/requests?category=Billing&priority=High&page=1&pageSize=20'
+```
+
+## API
+
+| Method | Route | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/requests` | `X-Api-Key` | Store a classified request (called by n8n) |
+| `GET` | `/api/requests` | – | List requests, newest first. Filters: `category`, `priority`. Paging: `page`, `pageSize` (max 100) |
+| `GET` | `/api/requests/{id}` | – | Get one request |
+| `GET` | `/health` | – | Health check |
+
+Validation errors are returned as `400` with problem details (`application/problem+json`) listing the invalid fields.
+
+## Testing
+
+| What | Command | Needs | Result (2026-11-29) |
+|---|---|---|---|
+| Unit and integration tests | `dotnet test` | .NET 10 SDK | 49/49 passed |
+| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published | 11/11 passed |
+| Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Running stack, model pulled | see below |
+
+- The **.NET tests** cover input validation, API key protection, filtering and paging, persistence across an
+  application restart with a real SQLite file, and that the prompt, schema and model inside the n8n workflow stay
+  identical to [`prompts/`](prompts).
+- The **smoke test** sends real requests through n8n, the LLM and the API and checks the `201` and `400` contract.
+  It stores one real request in the database. Output of a real run:
+
+  ```text
+  PASS  API health returns 200
+  PASS  API rejects writes without API key (401)
+  PASS  Webhook classifies a valid request (201)
+  PASS  Category is one of the four allowed values
+  PASS  Priority is one of the three allowed values
+  PASS  Model name is recorded
+  PASS  Classified request is stored in the database
+        (Billing/High in 9.9s)
+  PASS  Webhook rejects empty text with 400 and the expected message
+  PASS  Webhook rejects missing text with 400 and the expected message
+  PASS  Webhook rejects text over 5000 chars with 400 and the expected message
+  PASS  Webhook rejects malformed email with 400 and the expected message
+
+  All smoke tests passed.
+  ```
+- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the build and the .NET tests and builds the
+  Docker image on every pull request and every push to `main`. The smoke test and the evaluation need the LLM
+  and therefore run locally only.
+
+## Model evaluation
+
+15 hand-labeled support requests (English, German, Turkish, one prompt-injection attempt), the exact prompt and
+schema of the workflow, `temperature: 0`, CPU only (Intel i7-10510U, 16 GB RAM):
+
+| Model | Valid JSON | Category correct | Priority correct | Both correct | Avg. seconds |
+|---|---|---|---|---|---|
+| qwen2.5:1.5b | 15/15 | 10/15 | 9/15 | 7/15 | 6.4 |
+| qwen2.5:3b | 15/15 | 13/15 | 10/15 | 9/15 | 11.4 |
+| **llama3.2:3b** | 15/15 | **13/15** | **12/15** | **12/15** | 12.1 |
+
+`llama3.2:3b` was chosen: best accuracy at about the same speed as `qwen2.5:3b`.
+Method, per-sample results and limitations: [eval/README.md](eval/README.md).
+
+## Project structure
+
+```text
+src/SmartFlow.Api/           ASP.NET Core API (endpoints, EF Core model and migrations)
+tests/SmartFlow.Api.Tests/   Unit and integration tests
+n8n/workflows/               Exported n8n workflow (no secrets, credentials referenced by name)
+prompts/                     System prompt and JSON output schema used by the workflow
+eval/                        Model evaluation script, samples and results
+scripts/                     Smoke test and n8n export script
+docs/                        Architecture notes
+```
+
+## Known limitations
+
+SmartFlow is a local portfolio project, not a production deployment. These are the known gaps and what a
+production version would do instead:
+
+| Limitation | Why it matters | Production approach |
+|---|---|---|
+| **Prompt injection.** All three evaluated models followed an instruction hidden in a request (sample #13), even though the system prompt forbids it. | A customer can influence their own category and priority. | Treat the classification as a suggestion that a human can review and correct; add a larger model or a second check for suspicious texts; never let LLM output trigger actions on its own. |
+| **The GET endpoints have no authentication.** They return all stored requests, including `senderEmail`. | Anyone who can reach port 8080 can read personal data. The port is bound to `127.0.0.1` to limit this to the local machine. | Authenticate readers (for example OAuth 2.0 / JWT with roles), and return or log email addresses only where needed (GDPR data minimisation). |
+| **No HTTPS.** All services use plain HTTP. | Acceptable on `localhost` only; the API key and personal data would travel unencrypted over a network. | Terminate TLS at a reverse proxy (for example Caddy, nginx or a cloud load balancer) and keep the services on a private network. |
+| **Database migrations run at application startup.** | Simple for a single instance, but several instances starting at once could race, and a failed migration stops the API. | Run migrations as a separate deployment step (for example an EF Core migration bundle in the release pipeline). |
+| **SQLite and a single API instance.** | No horizontal scaling; fine for a demo workload. | A server database such as PostgreSQL. |
+| **CPU-only LLM.** One classification takes about 10–35 seconds and the webhook call waits for it. | Slow responses; clients must allow long timeouts. | A GPU or a hosted model, and an asynchronous flow (accept with `202`, classify in the background). |
+| **Small evaluation set.** 15 samples show a trend, not a reliable accuracy figure. | Accuracy on real traffic is unknown. | A larger labeled set from real (anonymised) requests and regular re-evaluation when the prompt or model changes. |
 
 ## Roadmap
+
 - [x] Phase 1 – Planning
-- [ ] Phase 2 – Backend API
-- [ ] Phase 3 – Database (EF Core + SQLite)
-- [ ] Phase 4 – n8n workflow + Docker Compose
-- [ ] Phase 5 – AI integration
-- [ ] Phase 6 – Testing
-- [ ] Phase 7 – GitHub release
+- [x] Phase 2 – Backend API
+- [x] Phase 3 – Database (EF Core + SQLite)
+- [x] Phase 4 – n8n workflow + Docker Compose
+- [x] Phase 5 – AI integration (Ollama, model evaluation)
+- [x] Phase 6 – Testing and hardening
+- [x] Phase 7 – GitHub release
+
+Possible next steps: Claude API as an optional LLM provider (prepared in `.env.example`, not implemented),
+a human review step for low-confidence classifications, and authentication for the read endpoints.
+
+## License
+
+[MIT](LICENSE)

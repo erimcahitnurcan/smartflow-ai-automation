@@ -8,18 +8,22 @@ validates the structured result, and stores it for later retrieval.
 | Component | Responsibility |
 |---|---|
 | n8n | Receives requests via webhook, calls the LLM, forwards the result to the API |
-| LLM (Ollama or Claude API) | Returns category, priority, summary and suggested action as JSON |
+| LLM (Ollama, `llama3.2:3b`) | Returns category, priority, summary and suggested action as JSON |
 | SmartFlow.Api (ASP.NET Core) | Validates input, persists data, exposes query endpoints |
 | SQLite | Lightweight persistent storage (Docker volume) |
 
 ## Request flow
 1. Client sends `POST` with the request text to the n8n webhook.
-2. n8n builds a prompt and calls the configured LLM.
-3. n8n parses the LLM response as JSON (retries once on failure).
-4. n8n calls `POST /api/requests` with the `X-Api-Key` header.
-5. The API validates the payload; invalid data returns `400 Bad Request`.
-6. Valid data is saved to SQLite; the API returns `201 Created`.
-7. n8n returns the saved record to the client.
+2. n8n validates the input (`text` 1–5000 characters, optional valid `senderEmail`);
+   invalid input is answered with `400 Bad Request` before the LLM is called.
+3. n8n builds the prompt and calls Ollama with the JSON output schema (the HTTP call is retried once on failure).
+4. n8n parses the LLM response as JSON.
+5. n8n calls `POST /api/requests` with the `X-Api-Key` header.
+6. The API validates the payload; invalid data returns `400 Bad Request`.
+7. Valid data is saved to SQLite; the API returns `201 Created`.
+8. n8n returns the saved record to the client.
+
+If the LLM call, parsing or saving fails, n8n answers `502 Bad Gateway`; details are only in the n8n execution log.
 
 ## Classification contract (LLM output)
 ```json
@@ -59,7 +63,8 @@ validates the structured result, and stores it for later retrieval.
 
 ## Key decisions
 - **n8n orchestrates, the API validates.** LLM output is untrusted; the API is the final gate before the database.
-- **Ollama by default.** Runs locally without API keys; Claude API is an optional provider.
+- **Local LLM with Ollama.** Runs without API keys or cloud costs; the model was chosen by measurement (see `eval/`).
+  A hosted provider such as the Claude API is a possible future option and is not implemented.
 - **Single API project.** A layered architecture would be unnecessary complexity at this size.
 - **Secrets via environment variables.** Only `.env.example` is committed.
 
