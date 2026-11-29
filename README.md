@@ -12,7 +12,12 @@ Docker Compose; no cloud account or API key for an AI provider is needed.
 
 ```http
 POST http://localhost:5678/webhook/support-request
-{ "text": "Since this morning every invoice fails with error 500 and we cannot bill customers.", "senderEmail": "customer@example.com" }
+Content-Type: application/json
+
+{
+  "text": "Since this morning every invoice fails with error 500 and we cannot bill customers.",
+  "senderEmail": "customer@example.com"
+}
 ```
 
 A real response from the local stack (classified in about 9 seconds on a laptop CPU):
@@ -108,7 +113,9 @@ Replace both placeholder secrets in `.env` (`SMARTFLOW_API_KEY`, `N8N_ENCRYPTION
 This prints a suitable value; run it once per secret:
 
 ```powershell
-$bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes); -join ($bytes | ForEach-Object { $_.ToString('x2') })
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+-join ($bytes | ForEach-Object { $_.ToString('x2') })
 ```
 
 **2. Start the stack and download the model (once)**
@@ -143,8 +150,12 @@ The model is pulled inside the Ollama container, so it does not interfere with a
 **4. Send a request**
 
 ```powershell
-$body = @{ text = 'I was charged twice for my subscription this month.'; senderEmail = 'customer@example.com' } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri http://localhost:5678/webhook/support-request -ContentType 'application/json' -Body $body
+$body = @{
+    text        = 'I was charged twice for my subscription this month.'
+    senderEmail = 'customer@example.com'
+} | ConvertTo-Json
+$uri = 'http://localhost:5678/webhook/support-request'
+Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json' -Body $body
 ```
 
 On a CPU without GPU one classification takes roughly 10–35 seconds; the first request also loads the model.
