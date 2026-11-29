@@ -20,7 +20,18 @@ Content-Type: application/json
 { "text": "I forgot my password and cannot log in.", "senderEmail": "customer@example.com" }
 ```
 
-`senderEmail` is optional. The response is the stored request (`201 Created`).
+`senderEmail` is optional.
+
+| Status | When | Body |
+|---|---|---|
+| `201 Created` | Classified and stored | The stored request |
+| `400 Bad Request` | `text` missing/empty or over 5000 characters, or `senderEmail` malformed (checked before the LLM is called) | `{ "error": "<reason>" }` |
+| `502 Bad Gateway` | The LLM call, parsing or saving failed | `{ "error": "The request could not be classified or stored. ..." }` – details are only in the n8n execution log |
+
+## Smoke test
+
+`.\scripts\smoke-test.ps1` checks this contract end to end against the running stack
+(it stores one real request).
 
 ## Import a workflow into a fresh n8n
 
