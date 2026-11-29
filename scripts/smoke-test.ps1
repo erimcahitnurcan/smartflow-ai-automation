@@ -1,0 +1,82 @@
+# End-to-end smoke test against the running Docker Compose stack.
+# Sends real requests through n8n, the LLM and the API, and checks the HTTP contract.
+#
+# Usage (from the repository root, stack running, model pulled):
+#   .\scripts\smoke-test.ps1
+#
+# Exit code 0 = all checks passed, 1 = at least one check failed.
+# Note: the classification checks store real records in the database.
+
+param(
+    [string] $ApiUrl = 'http://localhost:8080',
+    [string] $WebhookUrl = 'http://localhost:5678/webhook/support-request'
+)
+
+$ErrorActionPreference = 'Stop'
+$script:failures = 0
+
+# Sends a request and returns status code and parsed JSON body, also for 4xx/5xx responses.
+function Invoke-Json([string] $Method, [string] $Url, [string] $Body = $null, [hashtable] $Headers = @{}) {
+    $params = @{ Method = $Method; Uri = $Url; Headers = $Headers; UseBasicParsing = $true; TimeoutSec = 300 }
+    if ($Body) {
+        $params.ContentType = 'application/json; charset=utf-8'
+        $params.Body = [Text.Encoding]::UTF8.GetBytes($Body)
+    }
+    try {
+        $response = Invoke-WebRequest @params
+        $status = [int] $response.StatusCode
+        $content = $response.Content
+    }
+    catch [System.Net.WebException] {
+        $status = [int] $_.Exception.Response.StatusCode
+        # Windows PowerShell 5.1 has already consumed the response stream here;
+        # the body of a 4xx/5xx response is available in ErrorDetails.
+        $content = if ($_.ErrorDetails) { $_.ErrorDetails.Message } else { '' }
+    }
+    $json = $null
+    try { $json = $content | ConvertFrom-Json } catch { }
+    [pscustomobject]@{ Status = $status; Json = $json; Raw = $content }
+}
+
+function Test-Check([string] $Name, [bool] $Passed, [string] $Detail) {
+    if ($Passed) { Write-Host "PASS  $Name" -ForegroundColor Green }
+    else { Write-Host "FAIL  $Name -> $Detail" -ForegroundColor Red; $script:failures++ }
+}
+
+# --- API ---
+$health = Invoke-Json GET "$ApiUrl/health"
+Test-Check 'API health returns 200' ($health.Status -eq 200) "status $($health.Status)"
+
+$noKey = Invoke-Json POST "$ApiUrl/api/requests" '{"originalText":"x"}'
+Test-Check 'API rejects writes without API key (401)' ($noKey.Status -eq 401) "status $($noKey.Status)"
+
+# --- Webhook: happy path ---
+$watch = [Diagnostics.Stopwatch]::StartNew()
+$created = Invoke-Json POST $WebhookUrl '{"text":"Since this morning every invoice fails with error 500 and we cannot bill customers.","senderEmail":"customer@example.com"}'
+$watch.Stop()
+Test-Check 'Webhook classifies a valid request (201)' ($created.Status -eq 201) "status $($created.Status): $($created.Raw)"
+if ($created.Status -eq 201) {
+    Test-Check 'Category is one of the four allowed values' ($created.Json.category -cin 'Billing', 'Technical', 'Account', 'General') "category '$($created.Json.category)'"
+    Test-Check 'Priority is one of the three allowed values' ($created.Json.priority -cin 'Low', 'Medium', 'High') "priority '$($created.Json.priority)'"
+    Test-Check 'Model name is recorded' (-not [string]::IsNullOrWhiteSpace($created.Json.modelName) -and $created.Json.modelName -ne 'placeholder') "modelName '$($created.Json.modelName)'"
+    $stored = Invoke-Json GET "$ApiUrl/api/requests/$($created.Json.id)"
+    Test-Check 'Classified request is stored in the database' ($stored.Status -eq 200 -and $stored.Json.summary -eq $created.Json.summary) "status $($stored.Status)"
+    Write-Host ("      ({0}/{1} in {2:N1}s)" -f $created.Json.category, $created.Json.priority, $watch.Elapsed.TotalSeconds)
+}
+
+# --- Webhook: invalid input must be rejected with 400 and a message, before calling the LLM ---
+$invalidInputs = [ordered]@{
+    'empty text'           = '{"text":"   "}'
+    'missing text'         = '{"senderEmail":"customer@example.com"}'
+    'text over 5000 chars' = ('{"text":"' + ('a' * 5001) + '"}')
+    'malformed email'      = '{"text":"Hello","senderEmail":"not-an-email"}'
+}
+foreach ($case in $invalidInputs.GetEnumerator()) {
+    $result = Invoke-Json POST $WebhookUrl $case.Value
+    Test-Check "Webhook rejects $($case.Key) with 400 and an error message" ($result.Status -eq 400 -and $result.Json.error) "status $($result.Status): $($result.Raw)"
+}
+
+Write-Host ''
+if ($script:failures -eq 0) { Write-Host 'All smoke tests passed.' -ForegroundColor Green; exit 0 }
+Write-Host "$script:failures smoke test(s) failed." -ForegroundColor Red
+exit 1

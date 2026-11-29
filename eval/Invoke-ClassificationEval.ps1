@@ -11,7 +11,8 @@
 
 param(
     [string[]] $Models = @('qwen2.5:3b'),
-    [string] $OllamaUrl = 'http://localhost:11434'
+    # Docker Compose publishes the Ollama container on host port 11435 (see docker-compose.yml).
+    [string] $OllamaUrl = 'http://localhost:11435'
 )
 
 $ErrorActionPreference = 'Stop'
