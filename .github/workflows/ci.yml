@@ -1,0 +1,48 @@
+# Runs on every push to main and on every pull request.
+# A red check on a pull request means: do not merge yet.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Installs exactly the SDK version pinned in global.json.
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore SmartFlow.slnx
+
+      - name: Build (warnings are errors)
+        run: dotnet build SmartFlow.slnx --configuration Release --no-restore -warnaserror
+
+      - name: Test
+        run: dotnet test SmartFlow.slnx --configuration Release --no-build --verbosity normal
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build API image
+        run: docker build --tag smartflow-api:ci .
+
+      - name: Validate docker-compose.yml
+        # Dummy values: only the file syntax is checked, nothing is started.
+        env:
+          SMARTFLOW_API_KEY: ci-dummy
+          N8N_ENCRYPTION_KEY: ci-dummy
+        run: docker compose config --quiet
