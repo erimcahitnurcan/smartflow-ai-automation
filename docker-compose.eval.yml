@@ -1,0 +1,13 @@
+# Opt-in override for the model evaluation (eval/Invoke-ClassificationEval.ps1).
+# Publishes Ollama on 127.0.0.1:11435 without authentication, so use it only while evaluating:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.eval.yml up -d    # open the port
+#   .\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b
+#   docker compose up -d                                                     # close it again
+#
+# Host port 11435 avoids a clash with a natively installed Ollama on 11434.
+
+services:
+  ollama:
+    ports:
+      - "127.0.0.1:11435:11434"

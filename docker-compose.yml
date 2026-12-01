@@ -1,7 +1,8 @@
 # SmartFlow local stack.
 # Secrets are read from the ".env" file next to this file (copy it from ".env.example").
-# All ports are bound to 127.0.0.1: reachable from this computer only, not from the local network.
-# (Ollama and the GET endpoints have no authentication.)
+# All published ports are bound to 127.0.0.1: reachable from this computer only, not from the local network.
+# Ollama has no authentication and is therefore not published (see docker-compose.eval.yml).
+# Security findings referenced as SF-nn are described in docs/security/THREAT-MODEL.md.
 
 services:
   api:
@@ -13,6 +14,8 @@ services:
       ConnectionStrings__SmartFlow: "Data Source=/app/data/smartflow.db"
       # Fails fast with a clear message if the key is missing from .env.
       SmartFlow__ApiKey: ${SMARTFLOW_API_KEY:?Set SMARTFLOW_API_KEY in the .env file}
+      # Separate key for GET /api/requests (stored personal data); the write key cannot read.
+      SmartFlow__ReadApiKey: ${SMARTFLOW_READ_API_KEY:?Set SMARTFLOW_READ_API_KEY in the .env file}
     volumes:
       - api_data:/app/data
     restart: unless-stopped
@@ -30,6 +33,14 @@ services:
       # Do not send anonymous usage data to n8n.
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_PERSONALIZATION_ENABLED: "false"
+      # Maximum request body size in MB (default 16). Support requests are far below 1 MB (SF-05).
+      N8N_PAYLOAD_SIZE_MAX: "1"
+      # Execution data contains the customer's text and email (SF-06). Successful results are already
+      # stored by the API, so n8n keeps no copy of them; failed executions are kept 7 days for debugging.
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: "none"
+      EXECUTIONS_DATA_SAVE_ON_ERROR: "all"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
     volumes:
       # Workflows, credentials and the n8n user account live here.
       - n8n_data:/home/node/.n8n
@@ -40,14 +51,15 @@ services:
   ollama:
     # Local LLM server. Pinned version for reproducible results.
     image: ollama/ollama:0.40.18
-    ports:
-      # Exposed to the host for the evaluation script (eval/Invoke-ClassificationEval.ps1).
-      # Host port 11435 avoids a clash with a natively installed Ollama on 11434.
-      # Inside the Docker network n8n still uses http://ollama:11434.
-      - "127.0.0.1:11435:11434"
+    # No host port: n8n reaches Ollama at http://ollama:11434 inside the Docker network, and the LLM is only
+    # usable through the authenticated webhook (SF-09). The evaluation script needs host access; start the
+    # stack with docker-compose.eval.yml for that.
     environment:
       # Keep the model in memory for 30 minutes after the last request to avoid reload delays.
       OLLAMA_KEEP_ALIVE: "30m"
+      # At most 4 waiting requests; more are rejected at once (n8n answers 502) instead of piling up
+      # for minutes on a CPU-only machine (SF-05).
+      OLLAMA_MAX_QUEUE: "4"
     volumes:
       # Downloaded models (several GB) survive container rebuilds.
       - ollama_data:/root/.ollama

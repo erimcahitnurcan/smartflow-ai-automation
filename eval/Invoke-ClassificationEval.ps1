@@ -4,19 +4,28 @@
 # (prompts/classification-system-prompt.txt, prompts/classification-output-schema.json),
 # so the numbers reflect what SmartFlow would actually do.
 #
-# Usage (stack running, models pulled):
+# Usage (models pulled; Ollama must be published on the host with the eval override):
+#   docker compose -f docker-compose.yml -f docker-compose.eval.yml up -d
 #   .\eval\Invoke-ClassificationEval.ps1 -Models qwen2.5:3b, llama3.2:3b
+#   docker compose up -d    # closes the Ollama host port again
 #
 # Per-sample results are written to eval/results/<model>.csv.
 
 param(
     [string[]] $Models = @('qwen2.5:3b'),
-    # Docker Compose publishes the Ollama container on host port 11435 (see docker-compose.yml).
+    # docker-compose.eval.yml publishes the Ollama container on host port 11435.
     [string] $OllamaUrl = 'http://localhost:11435'
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+
+# By default the Ollama container has no host port (SF-09). Fail early with a clear hint.
+try { Invoke-RestMethod "$OllamaUrl/api/version" -TimeoutSec 5 | Out-Null }
+catch {
+    throw "Ollama is not reachable at $OllamaUrl. Start the stack with the eval override first: " +
+        "docker compose -f docker-compose.yml -f docker-compose.eval.yml up -d"
+}
 
 # Read files as plain UTF-8 strings.
 # Not Get-Content: in Windows PowerShell 5.1 its strings carry hidden PSPath/PSDrive properties,

@@ -42,7 +42,7 @@ public sealed class PersistenceTests : IDisposable
         }
 
         using var secondRun = new SmartFlowApiFactory(_databaseFile);
-        var fetched = await secondRun.CreateClient().GetAsync($"/api/requests/{created.Id}");
+        var fetched = await secondRun.CreateReadClient().GetAsync($"/api/requests/{created.Id}");
 
         Assert.Equal(HttpStatusCode.OK, fetched.StatusCode);
         var body = await fetched.Content.ReadFromJsonAsync<SupportRequestResponse>(TestJson.Options);
@@ -76,7 +76,7 @@ public sealed class PersistenceTests : IDisposable
         var post = await factory.CreateAuthorizedClient().PostAsJsonAsync("/api/requests", Payload());
         var created = (await post.Content.ReadFromJsonAsync<SupportRequestResponse>(TestJson.Options))!;
 
-        var response = await factory.CreateClient().GetAsync($"/api/requests/{created.Id}");
+        var response = await factory.CreateReadClient().GetAsync($"/api/requests/{created.Id}");
 
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("2026-11-24T12:00:00Z", json.RootElement.GetProperty("createdAtUtc").GetString());

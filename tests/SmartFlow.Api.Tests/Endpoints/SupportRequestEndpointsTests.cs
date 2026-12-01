@@ -38,7 +38,7 @@ public sealed class SupportRequestEndpointsTests : IDisposable
 
     private async Task<PagedResponse<SupportRequestResponse>> ListAsync(string query = "")
     {
-        var response = await _factory.CreateClient().GetAsync($"/api/requests{query}");
+        var response = await _factory.CreateReadClient().GetAsync($"/api/requests{query}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<PagedResponse<SupportRequestResponse>>(TestJson.Options))!;
     }
@@ -128,6 +128,130 @@ public sealed class SupportRequestEndpointsTests : IDisposable
         Assert.Equal(0, (await ListAsync()).TotalCount);
     }
 
+    // ---------- Request body size (SF-03) ----------
+
+    [Fact]
+    public async Task Post_with_body_over_64_KB_returns_413_and_stores_nothing()
+    {
+        // The in-memory TestServer does not enforce request size limits, so this test runs on real Kestrel,
+        // the server used in Docker.
+        using var factory = new SmartFlowApiFactory();
+        factory.UseKestrel(0);
+        factory.StartServer();
+        var payload = new
+        {
+            originalText = new string('a', 70_000),
+            category = "Billing",
+            priority = "High",
+            summary = "s",
+            suggestedAction = "a",
+            modelName = "m"
+        };
+
+        var response = await factory.CreateAuthorizedClient().PostAsJsonAsync("/api/requests", payload);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        var stored = await factory.CreateReadClient().GetFromJsonAsync<PagedResponse<SupportRequestResponse>>(
+            "/api/requests", TestJson.Options);
+        Assert.Equal(0, stored!.TotalCount);
+    }
+
+    [Fact]
+    public async Task Post_with_largest_valid_payload_is_accepted()
+    {
+        // Every text field at its maximum length with a multi-byte character, which JSON escapes as €.
+        var payload = new
+        {
+            originalText = new string('€', 5000),
+            senderEmail = "customer@example.com",
+            category = "Billing",
+            priority = "High",
+            summary = new string('€', 300),
+            suggestedAction = new string('€', 500),
+            modelName = new string('m', 100)
+        };
+
+        var response = await _factory.CreateAuthorizedClient().PostAsJsonAsync("/api/requests", payload);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    // ---------- Rate limiting (SF-04) ----------
+
+    [Fact]
+    public async Task Requests_over_the_rate_limit_return_429()
+    {
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 2 };
+        var client = factory.CreateReadClient();
+
+        var first = await client.GetAsync("/api/requests");
+        var second = await client.GetAsync("/api/requests");
+        var third = await client.GetAsync("/api/requests");
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+    }
+
+    [Fact]
+    public async Task Rate_limit_is_shared_by_all_endpoints_of_one_key()
+    {
+        // Switching endpoints must not reset the limit.
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 2 };
+        var client = factory.CreateReadClient();
+
+        await client.GetAsync("/api/requests");
+        await client.GetAsync($"/api/requests/{Guid.NewGuid()}");
+        var third = await client.GetAsync("/api/requests");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+    }
+
+    [Fact]
+    public async Task Requests_without_a_valid_key_do_not_use_up_the_limit_of_key_holders()
+    {
+        // Rate limiting runs before the API key check. Anonymous traffic must not block n8n or readers.
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 2 };
+        var anonymous = factory.CreateClient();
+        var wrongKey = factory.CreateClientWithKey("wrong-key");
+
+        await anonymous.GetAsync("/api/requests");
+        await wrongKey.GetAsync("/api/requests");
+        var third = await anonymous.GetAsync("/api/requests");
+        var read = await factory.CreateReadClient().GetAsync("/api/requests");
+        var write = await factory.CreateAuthorizedClient().PostAsJsonAsync("/api/requests", Payload());
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, write.StatusCode);
+    }
+
+    [Fact]
+    public async Task Readers_do_not_use_up_the_limit_of_the_writer()
+    {
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 2 };
+        var reader = factory.CreateReadClient();
+
+        await reader.GetAsync("/api/requests");
+        await reader.GetAsync("/api/requests");
+        var write = await factory.CreateAuthorizedClient().PostAsJsonAsync("/api/requests", Payload());
+
+        Assert.Equal(HttpStatusCode.Created, write.StatusCode);
+    }
+
+    [Fact]
+    public async Task Health_endpoint_is_not_rate_limited()
+    {
+        // Docker and monitoring must still see the API as healthy while it limits clients.
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 1 };
+        var client = factory.CreateClient();
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+        }
+    }
+
     // ---------- GET /api/requests/{id} ----------
 
     [Fact]
@@ -135,7 +259,7 @@ public sealed class SupportRequestEndpointsTests : IDisposable
     {
         var created = await CreateAsync(Payload(category: "Technical"));
 
-        var response = await _factory.CreateClient().GetAsync($"/api/requests/{created.Id}");
+        var response = await _factory.CreateReadClient().GetAsync($"/api/requests/{created.Id}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<SupportRequestResponse>(TestJson.Options);
@@ -145,9 +269,62 @@ public sealed class SupportRequestEndpointsTests : IDisposable
     [Fact]
     public async Task Get_by_id_returns_404_for_unknown_id()
     {
-        var response = await _factory.CreateClient().GetAsync($"/api/requests/{Guid.NewGuid()}");
+        var response = await _factory.CreateReadClient().GetAsync($"/api/requests/{Guid.NewGuid()}");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    // ---------- Read access (SF-01): stored requests contain personal data ----------
+
+    [Theory]
+    [InlineData("/api/requests")]
+    [InlineData("/api/requests/00000000-0000-0000-0000-000000000001")]
+    public async Task Get_without_api_key_returns_401(string url)
+    {
+        var response = await _factory.CreateClient().GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Get_with_wrong_api_key_returns_401()
+    {
+        var response = await _factory.CreateClientWithKey("wrong-key").GetAsync("/api/requests");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Write_key_cannot_read_stored_requests()
+    {
+        // Least privilege: the key stored in n8n only needs to write.
+        var created = await CreateAsync(Payload());
+
+        var list = await _factory.CreateAuthorizedClient().GetAsync("/api/requests");
+        var single = await _factory.CreateAuthorizedClient().GetAsync($"/api/requests/{created.Id}");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, list.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, single.StatusCode);
+    }
+
+    [Fact]
+    public async Task Read_key_cannot_create_requests()
+    {
+        var response = await _factory.CreateReadClient().PostAsJsonAsync("/api/requests", Payload());
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(0, (await ListAsync()).TotalCount);
+    }
+
+    [Fact]
+    public async Task Get_is_rejected_when_server_has_no_read_key_configured()
+    {
+        using var factory = new SmartFlowApiFactory { ConfiguredReadApiKey = "" };
+        var client = factory.CreateClientWithKey("");
+
+        var response = await client.GetAsync("/api/requests");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     // ---------- GET /api/requests ----------
@@ -220,7 +397,7 @@ public sealed class SupportRequestEndpointsTests : IDisposable
     [InlineData("?page=0")]
     public async Task List_rejects_invalid_paging_with_400(string query)
     {
-        var response = await _factory.CreateClient().GetAsync($"/api/requests{query}");
+        var response = await _factory.CreateReadClient().GetAsync($"/api/requests{query}");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }

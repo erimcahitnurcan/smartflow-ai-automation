@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartFlow.Api.Contracts;
 using SmartFlow.Api.Data;
@@ -12,14 +13,25 @@ public static class SupportRequestEndpoints
     public const int DefaultPageSize = 20;
     public const int MaxPageSize = 100;
 
+    // The largest valid payload is about 35 KB (all fields at maximum length, non-ASCII text escaped as \uXXXX).
+    // Larger bodies are rejected with 413 before they are read and deserialized (SF-03).
+    public const long MaxRequestBodyBytes = 64 * 1024;
+
+    // Name of the rate limiter policy configured in Program.cs (SF-04).
+    public const string RateLimitPolicy = "support-requests";
+
     public static IEndpointRouteBuilder MapSupportRequestEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/requests");
+        var group = app.MapGroup("/api/requests").RequireRateLimiting(RateLimitPolicy);
 
-        // Only writing requires the API key (called by n8n).
-        group.MapPost("/", Create).AddEndpointFilter<ApiKeyEndpointFilter>();
-        group.MapGet("/", List);
-        group.MapGet("/{id:guid}", GetById);
+        // Writing (n8n) and reading (stored personal data) need different API keys.
+        group.MapPost("/", Create)
+            .AddEndpointFilter(new ApiKeyEndpointFilter(ApiKeyEndpointFilter.WriteKeyConfiguration))
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodyBytes));
+        group.MapGet("/", List)
+            .AddEndpointFilter(new ApiKeyEndpointFilter(ApiKeyEndpointFilter.ReadKeyConfiguration));
+        group.MapGet("/{id:guid}", GetById)
+            .AddEndpointFilter(new ApiKeyEndpointFilter(ApiKeyEndpointFilter.ReadKeyConfiguration));
 
         return app;
     }

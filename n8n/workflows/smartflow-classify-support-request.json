@@ -8,7 +8,8 @@
         "httpMethod": "POST",
         "path": "support-request",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.2,
@@ -18,7 +19,13 @@
       ],
       "id": "d825adc2-56db-4316-9ea5-6941b9a6a31f",
       "name": "Webhook",
-      "webhookId": "b4844194-7f73-4404-84e1-cbc07c95f56b"
+      "webhookId": "b4844194-7f73-4404-84e1-cbc07c95f56b",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "crtWxDhzkP1MlLX2",
+          "name": "SmartFlow webhook key"
+        }
+      }
     },
     {
       "parameters": {
