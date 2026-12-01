@@ -14,7 +14,7 @@ COPY src/SmartFlow.Api/ src/SmartFlow.Api/
 RUN dotnet publish src/SmartFlow.Api/SmartFlow.Api.csproj -c Release -o /app --no-restore
 
 # ---------- Runtime stage: small image with only the ASP.NET Core runtime ----------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 WORKDIR /app
 
 # Folder for the SQLite database (mounted as a Docker volume), owned by the non-root user.
