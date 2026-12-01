@@ -156,8 +156,11 @@ The model is pulled inside the Ollama container, so it does not interfere with a
 
 **4. Send a request**
 
+Run these commands from the repository root. They read the keys from `.env` instead of asking for them, so a key
+never appears on the screen, in a screenshot or in the shell history.
+
 ```powershell
-$webhookKey = Read-Host 'SMARTFLOW_WEBHOOK_KEY from .env'
+$webhookKey = (Select-String -Path .env -Pattern '^SMARTFLOW_WEBHOOK_KEY=(.*)$').Matches[0].Groups[1].Value
 $body = @{
     text        = 'I was charged twice for my subscription this month.'
     senderEmail = 'customer@example.com'
@@ -171,7 +174,7 @@ On a CPU without GPU one classification takes roughly 10–35 seconds; the first
 Stored requests can be listed and filtered with the read key:
 
 ```powershell
-$readKey = Read-Host 'SMARTFLOW_READ_API_KEY from .env'
+$readKey = (Select-String -Path .env -Pattern '^SMARTFLOW_READ_API_KEY=(.*)$').Matches[0].Groups[1].Value
 $headers = @{ 'X-Api-Key' = $readKey }
 Invoke-RestMethod 'http://localhost:8080/api/requests?category=Billing&priority=High' -Headers $headers
 ```
