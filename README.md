@@ -91,7 +91,7 @@ A successful execution (about 7 seconds on a laptop CPU):
 |---|---|
 | API | ASP.NET Core Minimal API, .NET 10, C# |
 | Data | EF Core with SQLite (migrations) |
-| Workflow | n8n 2.49 (webhook, Code and HTTP Request nodes) |
+| Workflow | n8n 3.4, hardened image in [`n8n/Dockerfile`](n8n/Dockerfile) (webhook, Code and HTTP Request nodes) |
 | LLM | Ollama 0.40 with `llama3.2:3b`, structured JSON output |
 | Tests | xUnit, `WebApplicationFactory` integration tests, PowerShell smoke test |
 | Delivery | Docker, Docker Compose, GitHub Actions, Dependabot |
@@ -198,7 +198,7 @@ counted separately) and answers `429` above that. The limit is configurable with
 | What | Command | Needs | Result (2026-12-01) |
 |---|---|---|---|
 | Unit and integration tests | `dotnet test` | .NET 10 SDK | 74/74 passed |
-| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, keys in `.env` | 18/18 passed |
+| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, keys in `.env` | 17/17 passed |
 | Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Stack started with `docker-compose.eval.yml`, model pulled | see below |
 
 - The **.NET tests** cover input validation, API key protection, filtering and paging, persistence across an
@@ -231,8 +231,8 @@ counted separately) and answers `429` above that. The limit is configurable with
   All smoke tests passed.
   ```
 - **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the build and the .NET tests, builds the
-  Docker image, scans it for known vulnerabilities with Trivy and checks that the container starts and reports
-  healthy, on every pull request and every push to `main`. GitHub additionally runs CodeQL code scanning,
+  API and n8n Docker images, scans both for known vulnerabilities with Trivy and checks that both containers start
+  and report healthy, on every pull request and every push to `main`. GitHub additionally runs CodeQL code scanning,
   Dependabot alerts and secret scanning. The smoke test and the evaluation need the LLM and therefore run locally only.
 
 ## Model evaluation

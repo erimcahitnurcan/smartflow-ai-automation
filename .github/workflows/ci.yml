@@ -76,6 +76,42 @@ jobs:
           docker logs api
           exit 1
 
+      - name: Build n8n image
+        run: docker build --tag smartflow-n8n:ci n8n
+
+      - name: Scan n8n image for known vulnerabilities (Trivy)
+        # Same rules as the API scan. Findings inside n8n's own dependencies can only be fixed by
+        # n8n; they are accepted with an expiry date in n8n/.trivyignore (SF-07).
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: smartflow-n8n:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: n8n/.trivyignore
+          exit-code: "1"
+          format: table
+          version: v0.76.2
+          timeout: 20m
+
+      - name: n8n container starts and reports healthy
+        # Checks that n8n still starts without npm. Dummy key: only startup is checked, no workflow runs.
+        run: |
+          docker run --detach --name n8n --publish 5678:5678 \
+            --env N8N_ENCRYPTION_KEY=ci-dummy \
+            --env N8N_COMMUNITY_PACKAGES_ENABLED=false \
+            smartflow-n8n:ci
+          for i in $(seq 1 120); do
+            if curl --fail --silent http://localhost:5678/healthz; then
+              echo " - healthy after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "n8n did not report healthy within 120 seconds."
+          docker logs n8n
+          exit 1
+
       - name: Validate docker-compose.yml
         # Dummy values: only the file syntax is checked, nothing is started.
         env:

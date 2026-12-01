@@ -1,0 +1,11 @@
+# Accepted findings of the hardened n8n image (SF-07, docs/security/THREAT-MODEL.md).
+# Both are inside n8n's own dependencies, so only an n8n release can fix them.
+# Each entry expires: after that date CI fails again and the finding must be reviewed.
+
+# cross-spawn 7.0.6 (CRITICAL): command injection when spawning batch files on Windows.
+# The container runs Linux, so the vulnerable code path is not reachable.
+CVE-2026-137199 exp:2027-03-01
+
+# markdown-it 13.0.2 (HIGH): denial of service with crafted Markdown.
+# SmartFlow's workflow does not render Markdown; the n8n editor is bound to 127.0.0.1.
+CVE-2026-111759 exp:2027-03-01

@@ -26,10 +26,21 @@ updates:
       - dependency-name: "dotnet/aspnet"
         update-types: ["version-update:semver-major"]
 
-  # Images in docker-compose.yml (n8n, Ollama). CI does not run n8n or the LLM,
-  # so check these updates with the smoke test before merging.
+  # Base images of the hardened n8n image (n8n/Dockerfile): n8n itself and the Alpine image
+  # that only provides apk during the build. CI builds and scans the image, but does not run
+  # the workflow, so check n8n updates with the smoke test before merging.
+  - package-ecosystem: "docker"
+    directory: "/n8n"
+    schedule:
+      interval: "weekly"
+
+  # Images in docker-compose.yml (Ollama; n8n is built from n8n/Dockerfile). CI does not run
+  # the LLM, so check these updates with the smoke test before merging.
   - package-ecosystem: "docker-compose"
     directory: "/"
+    # The eval override only adds a port and has no image, which makes the update job fail.
+    exclude-paths:
+      - "docker-compose.eval.yml"
     schedule:
       interval: "weekly"
 

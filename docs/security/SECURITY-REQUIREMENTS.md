@@ -58,7 +58,7 @@ Each requirement is testable and names how it is verified:
 | SR-22 | Ollama is not published on the host unless `docker-compose.eval.yml` is used (SF-09). | Smoke: *Ollama is not reachable from the host* |
 | SR-23 | The API container runs as the non-root `app` user. | Review: `USER app` in `Dockerfile` |
 | SR-24 | Every pull request builds with warnings as errors, runs the tests, builds the Docker image and checks that the container starts and reports healthy; dependencies are checked weekly, without .NET major version jumps (SF-07). | Review: `.github/workflows/ci.yml`, `.github/dependabot.yml` |
-| SR-25 | The API image contains no HIGH or CRITICAL vulnerability for which a fix exists; every pull request is blocked otherwise. | CI: Trivy step in `.github/workflows/ci.yml` |
+| SR-25 | The API and n8n images contain no HIGH or CRITICAL vulnerability for which a fix exists, except accepted n8n findings with an expiry date in `n8n/.trivyignore`; every pull request is blocked otherwise. | CI: both Trivy steps in `.github/workflows/ci.yml` |
 | SR-26 | `main` can only change through a pull request whose CI checks passed; it cannot be deleted or force-pushed. | Review: repository ruleset *Protect main* |
 | SR-27 | The repository is scanned continuously for vulnerable code (CodeQL), vulnerable or malicious dependencies (Dependabot alerts) and leaked secrets; pushes that contain a known secret format are blocked. | Review: Settings → Advanced Security (CodeQL default setup, Dependabot alerts and malware alerts, Secret Protection with push protection) |
 
