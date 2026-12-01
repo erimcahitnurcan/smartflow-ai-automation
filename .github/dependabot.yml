@@ -18,6 +18,13 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # A new .NET major version needs a planned upgrade (TargetFramework, global.json, packages):
+      # the runtime image of .NET 11 cannot start an app built for .NET 10.
+      - dependency-name: "dotnet/sdk"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet/aspnet"
+        update-types: ["version-update:semver-major"]
 
   # Images in docker-compose.yml (n8n, Ollama). CI does not run n8n or the LLM,
   # so check these updates with the smoke test before merging.

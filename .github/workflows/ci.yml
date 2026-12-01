@@ -40,6 +40,27 @@ jobs:
       - name: Build API image
         run: docker build --tag smartflow-api:ci .
 
+      - name: API container starts and reports healthy
+        # A successful build does not prove that the image runs: for example an ASP.NET Core runtime image
+        # of a newer major version cannot start an app built for .NET 10. Dummy keys: only startup is checked.
+        run: |
+          docker run --detach --name api --publish 8080:8080 \
+            --env SmartFlow__ApiKey=ci-dummy \
+            --env SmartFlow__ReadApiKey=ci-dummy \
+            --env "ConnectionStrings__SmartFlow=Data Source=/app/data/smartflow.db" \
+            smartflow-api:ci
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://localhost:8080/health; then
+              echo " - healthy after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The API did not report healthy within 30 seconds."
+          docker ps --all --filter name=api
+          docker logs api
+          exit 1
+
       - name: Validate docker-compose.yml
         # Dummy values: only the file syntax is checked, nothing is started.
         env:
