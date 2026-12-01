@@ -9,11 +9,28 @@
 
 param(
     [string] $ApiUrl = 'http://localhost:8080',
-    [string] $WebhookUrl = 'http://localhost:5678/webhook/support-request'
+    [string] $WebhookUrl = 'http://localhost:5678/webhook/support-request',
+    # Read API key for GET /api/requests. Defaults to $env:SMARTFLOW_READ_API_KEY, then to the value in .env.
+    [string] $ReadApiKey
 )
 
 $ErrorActionPreference = 'Stop'
 $script:failures = 0
+
+# Reads one value from the .env file in the repository root (without printing it).
+function Get-DotEnvValue([string] $Name) {
+    $path = Join-Path (Split-Path $PSScriptRoot -Parent) '.env'
+    if (-not (Test-Path $path)) { return $null }
+    foreach ($line in [IO.File]::ReadAllLines($path)) {
+        if ($line -match "^\s*$Name\s*=\s*(.*)$") { return $Matches[1].Trim() }
+    }
+    return $null
+}
+
+if (-not $ReadApiKey) { $ReadApiKey = $env:SMARTFLOW_READ_API_KEY }
+if (-not $ReadApiKey) { $ReadApiKey = Get-DotEnvValue 'SMARTFLOW_READ_API_KEY' }
+if (-not $ReadApiKey) { throw 'No read API key: set SMARTFLOW_READ_API_KEY in .env or pass -ReadApiKey.' }
+$readHeaders = @{ 'X-Api-Key' = $ReadApiKey }
 
 # Sends a request and returns status code and parsed JSON body, also for 4xx/5xx responses.
 function Invoke-Json([string] $Method, [string] $Url, [string] $Body = $null, [hashtable] $Headers = @{}) {
@@ -50,6 +67,9 @@ Test-Check 'API health returns 200' ($health.Status -eq 200) "status $($health.S
 $noKey = Invoke-Json POST "$ApiUrl/api/requests" '{"originalText":"x"}'
 Test-Check 'API rejects writes without API key (401)' ($noKey.Status -eq 401) "status $($noKey.Status)"
 
+$readNoKey = Invoke-Json GET "$ApiUrl/api/requests"
+Test-Check 'API rejects reads without API key (401)' ($readNoKey.Status -eq 401) "status $($readNoKey.Status)"
+
 # --- Webhook: happy path ---
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $created = Invoke-Json POST $WebhookUrl '{"text":"Since this morning every invoice fails with error 500 and we cannot bill customers.","senderEmail":"customer@example.com"}'
@@ -59,7 +79,7 @@ if ($created.Status -eq 201) {
     Test-Check 'Category is one of the four allowed values' ($created.Json.category -cin 'Billing', 'Technical', 'Account', 'General') "category '$($created.Json.category)'"
     Test-Check 'Priority is one of the three allowed values' ($created.Json.priority -cin 'Low', 'Medium', 'High') "priority '$($created.Json.priority)'"
     Test-Check 'Model name is recorded' (-not [string]::IsNullOrWhiteSpace($created.Json.modelName) -and $created.Json.modelName -ne 'placeholder') "modelName '$($created.Json.modelName)'"
-    $stored = Invoke-Json GET "$ApiUrl/api/requests/$($created.Json.id)"
+    $stored = Invoke-Json GET "$ApiUrl/api/requests/$($created.Json.id)" -Headers $readHeaders
     Test-Check 'Classified request is stored in the database' ($stored.Status -eq 200 -and $stored.Json.summary -eq $created.Json.summary) "status $($stored.Status)"
     Write-Host ("      ({0}/{1} in {2:N1}s)" -f $created.Json.category, $created.Json.priority, $watch.Elapsed.TotalSeconds)
 }

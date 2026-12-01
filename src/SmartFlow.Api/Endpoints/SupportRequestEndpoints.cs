@@ -16,10 +16,13 @@ public static class SupportRequestEndpoints
     {
         var group = app.MapGroup("/api/requests");
 
-        // Only writing requires the API key (called by n8n).
-        group.MapPost("/", Create).AddEndpointFilter<ApiKeyEndpointFilter>();
-        group.MapGet("/", List);
-        group.MapGet("/{id:guid}", GetById);
+        // Writing (n8n) and reading (stored personal data) need different API keys.
+        group.MapPost("/", Create)
+            .AddEndpointFilter(new ApiKeyEndpointFilter(ApiKeyEndpointFilter.WriteKeyConfiguration));
+        group.MapGet("/", List)
+            .AddEndpointFilter(new ApiKeyEndpointFilter(ApiKeyEndpointFilter.ReadKeyConfiguration));
+        group.MapGet("/{id:guid}", GetById)
+            .AddEndpointFilter(new ApiKeyEndpointFilter(ApiKeyEndpointFilter.ReadKeyConfiguration));
 
         return app;
     }

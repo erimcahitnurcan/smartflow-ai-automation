@@ -56,9 +56,9 @@ If the LLM call, parsing or saving fails, n8n answers `502 Bad Gateway`; details
 ## API endpoints
 | Method | Route | Description |
 |---|---|---|
-| POST | `/api/requests` | Store a classified request (requires `X-Api-Key`) |
-| GET | `/api/requests` | List requests (filters: `category`, `priority`; paging: `page`, `pageSize`) |
-| GET | `/api/requests/{id}` | Get a single request |
+| POST | `/api/requests` | Store a classified request (requires the write key in `X-Api-Key`) |
+| GET | `/api/requests` | List requests (requires the read key; filters: `category`, `priority`; paging: `page`, `pageSize`) |
+| GET | `/api/requests/{id}` | Get a single request (requires the read key) |
 | GET | `/health` | Health check |
 
 ## Key decisions

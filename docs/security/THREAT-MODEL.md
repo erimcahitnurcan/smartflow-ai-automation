@@ -27,7 +27,8 @@ SmartFlow is a portfolio project, not a hosted service.
 | Asset | Why it matters |
 |---|---|
 | Stored support requests (text, `senderEmail`) | Personal data (GDPR) |
-| `SMARTFLOW_API_KEY` | Allows writing records to the API |
+| `SMARTFLOW_API_KEY` (write key) | Allows writing records to the API |
+| `SMARTFLOW_READ_API_KEY` (read key) | Allows reading all stored personal data |
 | `N8N_ENCRYPTION_KEY` and the n8n owner account | Control over workflows and stored credentials |
 | Classification integrity (category, priority) | Wrong priorities delay urgent customer issues |
 | CPU and memory of the host | One LLM call keeps the CPU busy for 10–35 seconds |
@@ -72,7 +73,7 @@ flowchart LR
 | **TB1** customer → n8n | Request text and email from an untrusted source | Input validation in the Build LLM request node (`400`) |
 | **TB2** n8n ↔ LLM | Untrusted text goes in; the answer is untrusted as well | JSON schema output, re-validation in the API |
 | **TB3** n8n → API | Classified record | `X-Api-Key`, DataAnnotations validation |
-| **TB4** reader → API | Stored personal data goes out | *None* – see SF-01 |
+| **TB4** reader → API | Stored personal data goes out | Separate read key in `X-Api-Key` (SF-01) |
 
 ## 5. STRIDE analysis
 
@@ -85,7 +86,7 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 | Webhook (TB1) | SF-05 | SF-08 | SF-11 | – | SF-03, SF-05 | – |
 | LLM (TB2) | – | SF-08 | – | – | SF-04 | SF-08 (limited) |
 | API write (TB3) | Mitigated (API key) | Mitigated (validation) | SF-11 | SF-02 | SF-03, SF-04 | – |
-| API read (TB4) | SF-01 | – | SF-11 | SF-01 | SF-04 | – |
+| API read (TB4) | Mitigated (read key, SF-01) | – | SF-11 | Mitigated (read key, SF-01) | SF-04 | – |
 | Data stores | – | A1 | – | SF-06 | – | – |
 | Ollama port | SF-09 | – | – | – | SF-09 | – |
 | Transport | – | SF-10 | – | SF-10 | – | – |
@@ -98,7 +99,7 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 
 | ID | Finding | STRIDE | Rating (local) | If exposed | Decision |
 |---|---|---|---|---|---|
-| SF-01 | `GET /api/requests` and `GET /api/requests/{id}` need no authentication and return `originalText` and `senderEmail`. | S, I | Medium | High | Fix |
+| SF-01 | `GET /api/requests` and `GET /api/requests/{id}` need no authentication and return `originalText` and `senderEmail`. | S, I | Medium | High | **Fixed:** reads need a separate read key; the write key cannot read and the read key cannot write |
 | SF-02 | The API key check uses `CryptographicOperations.FixedTimeEquals` on the raw bytes. It returns early when the lengths differ, so timing can reveal the key length. | I | Low | Low | Fix |
 | SF-03 | No explicit request body size limit. Kestrel accepts up to about 30 MB; the 5000-character limit is checked only after the body was read and deserialized. | D | Low | Medium | Fix |
 | SF-04 | No rate limiting. Each webhook call keeps the CPU busy for 10–35 seconds; many parallel calls make the stack unusable. | D | Low | High | Fix (API) / see SF-05 (webhook) |

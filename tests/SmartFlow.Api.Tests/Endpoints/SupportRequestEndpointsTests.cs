@@ -38,7 +38,7 @@ public sealed class SupportRequestEndpointsTests : IDisposable
 
     private async Task<PagedResponse<SupportRequestResponse>> ListAsync(string query = "")
     {
-        var response = await _factory.CreateClient().GetAsync($"/api/requests{query}");
+        var response = await _factory.CreateReadClient().GetAsync($"/api/requests{query}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<PagedResponse<SupportRequestResponse>>(TestJson.Options))!;
     }
@@ -135,7 +135,7 @@ public sealed class SupportRequestEndpointsTests : IDisposable
     {
         var created = await CreateAsync(Payload(category: "Technical"));
 
-        var response = await _factory.CreateClient().GetAsync($"/api/requests/{created.Id}");
+        var response = await _factory.CreateReadClient().GetAsync($"/api/requests/{created.Id}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<SupportRequestResponse>(TestJson.Options);
@@ -145,9 +145,62 @@ public sealed class SupportRequestEndpointsTests : IDisposable
     [Fact]
     public async Task Get_by_id_returns_404_for_unknown_id()
     {
-        var response = await _factory.CreateClient().GetAsync($"/api/requests/{Guid.NewGuid()}");
+        var response = await _factory.CreateReadClient().GetAsync($"/api/requests/{Guid.NewGuid()}");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    // ---------- Read access (SF-01): stored requests contain personal data ----------
+
+    [Theory]
+    [InlineData("/api/requests")]
+    [InlineData("/api/requests/00000000-0000-0000-0000-000000000001")]
+    public async Task Get_without_api_key_returns_401(string url)
+    {
+        var response = await _factory.CreateClient().GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Get_with_wrong_api_key_returns_401()
+    {
+        var response = await _factory.CreateClientWithKey("wrong-key").GetAsync("/api/requests");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Write_key_cannot_read_stored_requests()
+    {
+        // Least privilege: the key stored in n8n only needs to write.
+        var created = await CreateAsync(Payload());
+
+        var list = await _factory.CreateAuthorizedClient().GetAsync("/api/requests");
+        var single = await _factory.CreateAuthorizedClient().GetAsync($"/api/requests/{created.Id}");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, list.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, single.StatusCode);
+    }
+
+    [Fact]
+    public async Task Read_key_cannot_create_requests()
+    {
+        var response = await _factory.CreateReadClient().PostAsJsonAsync("/api/requests", Payload());
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(0, (await ListAsync()).TotalCount);
+    }
+
+    [Fact]
+    public async Task Get_is_rejected_when_server_has_no_read_key_configured()
+    {
+        using var factory = new SmartFlowApiFactory { ConfiguredReadApiKey = "" };
+        var client = factory.CreateClientWithKey("");
+
+        var response = await client.GetAsync("/api/requests");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     // ---------- GET /api/requests ----------
@@ -220,7 +273,7 @@ public sealed class SupportRequestEndpointsTests : IDisposable
     [InlineData("?page=0")]
     public async Task List_rejects_invalid_paging_with_400(string query)
     {
-        var response = await _factory.CreateClient().GetAsync($"/api/requests{query}");
+        var response = await _factory.CreateReadClient().GetAsync($"/api/requests{query}");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }

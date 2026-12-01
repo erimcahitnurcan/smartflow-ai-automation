@@ -13,6 +13,8 @@ services:
       ConnectionStrings__SmartFlow: "Data Source=/app/data/smartflow.db"
       # Fails fast with a clear message if the key is missing from .env.
       SmartFlow__ApiKey: ${SMARTFLOW_API_KEY:?Set SMARTFLOW_API_KEY in the .env file}
+      # Separate key for GET /api/requests (stored personal data); the write key cannot read.
+      SmartFlow__ReadApiKey: ${SMARTFLOW_READ_API_KEY:?Set SMARTFLOW_READ_API_KEY in the .env file}
     volumes:
       - api_data:/app/data
     restart: unless-stopped

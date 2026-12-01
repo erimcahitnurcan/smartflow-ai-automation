@@ -44,7 +44,7 @@ A real response from the local stack (classified in about 9 seconds on a laptop 
   (checked before the LLM is called) and `502` when classification or saving fails.
 - **The model was chosen by measurement**, not by guess: three local models compared on 15 labeled requests
   in English, German and Turkish ([eval/](eval/README.md)).
-- **Tested on three levels:** 49 unit and integration tests, an end-to-end smoke test against the running stack,
+- **Tested on three levels:** 55 unit and integration tests, an end-to-end smoke test against the running stack,
   and CI on every pull request (build with warnings as errors, tests, Docker image build).
 - **Local-first and private by default:** all ports are bound to `127.0.0.1`, secrets live only in `.env`,
   and n8n telemetry is disabled.
@@ -65,7 +65,7 @@ flowchart LR
     n8n -- "chat request with JSON schema" --> ollama
     n8n -- "POST /api/requests (X-Api-Key)" --> api
     api -- "EF Core" --> db
-    client -- "GET /api/requests" --> api
+    client -- "GET /api/requests (read key)" --> api
 ```
 
 1. n8n checks the input (`text` 1–5000 characters, optional valid `senderEmail`) and answers `400` if it is invalid.
@@ -109,8 +109,8 @@ cd smartflow-ai-automation
 Copy-Item .env.example .env
 ```
 
-Replace both placeholder secrets in `.env` (`SMARTFLOW_API_KEY`, `N8N_ENCRYPTION_KEY`) with long random values.
-This prints a suitable value; run it once per secret:
+Replace the three placeholder secrets in `.env` (`SMARTFLOW_API_KEY`, `SMARTFLOW_READ_API_KEY`, `N8N_ENCRYPTION_KEY`)
+with different long random values. This prints a suitable value; run it once per secret:
 
 ```powershell
 $bytes = New-Object byte[] 32
@@ -159,29 +159,34 @@ Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json' -Body $
 ```
 
 On a CPU without GPU one classification takes roughly 10–35 seconds; the first request also loads the model.
-Stored requests can be listed and filtered:
+Stored requests can be listed and filtered with the read key:
 
 ```powershell
-Invoke-RestMethod 'http://localhost:8080/api/requests?category=Billing&priority=High&page=1&pageSize=20'
+$readKey = Read-Host 'SMARTFLOW_READ_API_KEY from .env'
+$headers = @{ 'X-Api-Key' = $readKey }
+Invoke-RestMethod 'http://localhost:8080/api/requests?category=Billing&priority=High' -Headers $headers
 ```
 
 ## API
 
 | Method | Route | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/requests` | `X-Api-Key` | Store a classified request (called by n8n) |
-| `GET` | `/api/requests` | – | List requests, newest first. Filters: `category`, `priority`. Paging: `page`, `pageSize` (max 100) |
-| `GET` | `/api/requests/{id}` | – | Get one request |
+| `POST` | `/api/requests` | Write key | Store a classified request (called by n8n) |
+| `GET` | `/api/requests` | Read key | List requests, newest first. Filters: `category`, `priority`. Paging: `page`, `pageSize` (max 100) |
+| `GET` | `/api/requests/{id}` | Read key | Get one request |
 | `GET` | `/health` | – | Health check |
+
+Both keys are sent in the `X-Api-Key` header. They are separate on purpose (least privilege):
+the write key stored in n8n cannot read the stored personal data, and the read key cannot create records.
 
 Validation errors are returned as `400` with problem details (`application/problem+json`) listing the invalid fields.
 
 ## Testing
 
-| What | Command | Needs | Result (2026-11-29) |
+| What | Command | Needs | Result (2026-12-01) |
 |---|---|---|---|
-| Unit and integration tests | `dotnet test` | .NET 10 SDK | 49/49 passed |
-| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published | 11/11 passed |
+| Unit and integration tests | `dotnet test` | .NET 10 SDK | 55/55 passed |
+| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, read key in `.env` | 12/12 passed |
 | Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Running stack, model pulled | see below |
 
 - The **.NET tests** cover input validation, API key protection, filtering and paging, persistence across an
@@ -193,12 +198,13 @@ Validation errors are returned as `400` with problem details (`application/probl
   ```text
   PASS  API health returns 200
   PASS  API rejects writes without API key (401)
+  PASS  API rejects reads without API key (401)
   PASS  Webhook classifies a valid request (201)
   PASS  Category is one of the four allowed values
   PASS  Priority is one of the three allowed values
   PASS  Model name is recorded
   PASS  Classified request is stored in the database
-        (Billing/High in 9.9s)
+        (Billing/High in 10.9s)
   PASS  Webhook rejects empty text with 400 and the expected message
   PASS  Webhook rejects missing text with 400 and the expected message
   PASS  Webhook rejects text over 5000 chars with 400 and the expected message
@@ -244,7 +250,7 @@ production version would do instead:
 | Limitation | Why it matters | Production approach |
 |---|---|---|
 | **Prompt injection.** All three evaluated models followed an instruction hidden in a request (sample #13), even though the system prompt forbids it. | A customer can influence their own category and priority. | Treat the classification as a suggestion that a human can review and correct; add a larger model or a second check for suspicious texts; never let LLM output trigger actions on its own. |
-| **The GET endpoints have no authentication.** They return all stored requests, including `senderEmail`. | Anyone who can reach port 8080 can read personal data. The port is bound to `127.0.0.1` to limit this to the local machine. | Authenticate readers (for example OAuth 2.0 / JWT with roles), and return or log email addresses only where needed (GDPR data minimisation). |
+| **Reading is protected by a shared read key, not by user accounts.** | Everyone with the read key sees all stored requests, including `senderEmail`; there is no per-user access or audit trail. | Authenticate individual readers (for example OAuth 2.0 / JWT with roles), log who read what, and return email addresses only where needed (GDPR data minimisation). |
 | **No HTTPS.** All services use plain HTTP. | Acceptable on `localhost` only; the API key and personal data would travel unencrypted over a network. | Terminate TLS at a reverse proxy (for example Caddy, nginx or a cloud load balancer) and keep the services on a private network. |
 | **Database migrations run at application startup.** | Simple for a single instance, but several instances starting at once could race, and a failed migration stops the API. | Run migrations as a separate deployment step (for example an EF Core migration bundle in the release pipeline). |
 | **SQLite and a single API instance.** | No horizontal scaling; fine for a demo workload. | A server database such as PostgreSQL. |
