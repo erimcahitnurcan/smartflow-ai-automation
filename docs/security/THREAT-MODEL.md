@@ -100,7 +100,7 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 | ID | Finding | STRIDE | Rating (local) | If exposed | Decision |
 |---|---|---|---|---|---|
 | SF-01 | `GET /api/requests` and `GET /api/requests/{id}` need no authentication and return `originalText` and `senderEmail`. | S, I | Medium | High | **Fixed:** reads need a separate read key; the write key cannot read and the read key cannot write |
-| SF-02 | The API key check uses `CryptographicOperations.FixedTimeEquals` on the raw bytes. It returns early when the lengths differ, so timing can reveal the key length. | I | Low | Low | Fix |
+| SF-02 | The API key check uses `CryptographicOperations.FixedTimeEquals` on the raw bytes. It returns early when the lengths differ, so timing can reveal the key length. | I | Low | Low | **Fixed:** both keys are hashed with SHA-256 before the comparison, so the compared inputs are always 32 bytes |
 | SF-03 | No explicit request body size limit. Kestrel accepts up to about 30 MB; the 5000-character limit is checked only after the body was read and deserialized. | D | Low | Medium | Fix |
 | SF-04 | No rate limiting. Each webhook call keeps the CPU busy for 10–35 seconds; many parallel calls make the stack unusable. | D | Low | High | Fix (API) / see SF-05 (webhook) |
 | SF-05 | The n8n webhook has no authentication. Anyone who can reach port 5678 can trigger LLM calls and create records. Whether a website open in the developer's browser can do the same (for example with a form-encoded "simple" cross-origin request) is to be verified during the fix. | S, D | Medium | High | Fix – design decision needed |
@@ -114,7 +114,7 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 ### Already in place (positive findings)
 
 - The API rejects every write when no API key is configured (fails closed).
-- The API key comparison runs in constant time for keys of equal length.
+- The API key comparison runs in constant time (since SF-02 also independent of the key length).
 - LLM output is never trusted: schema-bound generation, and the API validates every field again.
 - The webhook validates input before the LLM is called, and `502` responses hide internal details.
 - The API container runs as the non-root `app` user; `.env` is excluded from the Docker build context.

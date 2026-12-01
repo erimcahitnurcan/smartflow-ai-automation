@@ -1,6 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
-
 namespace SmartFlow.Api.Endpoints;
 
 /// <summary>
@@ -20,17 +17,11 @@ public sealed class ApiKeyEndpointFilter(string configurationKey) : IEndpointFil
         var expectedKey = configuration[configurationKey];
         var providedKey = context.HttpContext.Request.Headers[HeaderName].ToString();
 
-        if (string.IsNullOrEmpty(expectedKey) || !KeysMatch(expectedKey, providedKey))
+        if (string.IsNullOrEmpty(expectedKey) || !ApiKeyComparison.Matches(expectedKey, providedKey))
         {
             return TypedResults.Unauthorized();
         }
 
         return await next(context);
     }
-
-    // Constant-time comparison, so response timing does not reveal how much of the key was correct.
-    private static bool KeysMatch(string expected, string provided) =>
-        CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(expected),
-            Encoding.UTF8.GetBytes(provided));
 }

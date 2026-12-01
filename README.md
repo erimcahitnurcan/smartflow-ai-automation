@@ -44,7 +44,7 @@ A real response from the local stack (classified in about 9 seconds on a laptop 
   (checked before the LLM is called) and `502` when classification or saving fails.
 - **The model was chosen by measurement**, not by guess: three local models compared on 15 labeled requests
   in English, German and Turkish ([eval/](eval/README.md)).
-- **Tested on three levels:** 55 unit and integration tests, an end-to-end smoke test against the running stack,
+- **Tested on three levels:** 67 unit and integration tests, an end-to-end smoke test against the running stack,
   and CI on every pull request (build with warnings as errors, tests, Docker image build).
 - **Local-first and private by default:** all ports are bound to `127.0.0.1`, secrets live only in `.env`,
   and n8n telemetry is disabled.
@@ -185,7 +185,7 @@ Validation errors are returned as `400` with problem details (`application/probl
 
 | What | Command | Needs | Result (2026-12-01) |
 |---|---|---|---|
-| Unit and integration tests | `dotnet test` | .NET 10 SDK | 55/55 passed |
+| Unit and integration tests | `dotnet test` | .NET 10 SDK | 67/67 passed |
 | End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, read key in `.env` | 12/12 passed |
 | Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Running stack, model pulled | see below |
 
