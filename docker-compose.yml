@@ -50,7 +50,7 @@ services:
 
   ollama:
     # Local LLM server. Pinned version for reproducible results.
-    image: ollama/ollama:0.40.18
+    image: ollama/ollama:0.40.19
     # No host port: n8n reaches Ollama at http://ollama:11434 inside the Docker network, and the LLM is only
     # usable through the authenticated webhook (SF-09). The evaluation script needs host access; start the
     # stack with docker-compose.eval.yml for that.
