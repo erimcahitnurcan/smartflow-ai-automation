@@ -82,8 +82,16 @@ only because it never leaves the machine (SF-10).
   non-root `app` user.
 - n8n and Ollama images are pinned to exact versions in `docker-compose.yml`.
 - CI (`.github/workflows/ci.yml`) runs with `contents: read`, builds with warnings as errors, runs the tests,
-  builds the image, starts the container until `/health` answers, and validates both compose configurations.
+  builds the image, scans it with Trivy (fails on fixable HIGH or CRITICAL vulnerabilities), starts the container
+  until `/health` answers, and validates both compose configurations. The Trivy action is pinned by commit SHA.
+- `main` is protected by a ruleset: changes only through pull requests, the CI checks *Build and test* and
+  *Docker image builds* are required (accepted only from GitHub Actions), no deletion, no force push.
+- GitHub Advanced Security features for public repositories are enabled: CodeQL code scanning (C# and GitHub
+  Actions), Dependabot alerts, malware alerts and security updates, secret scanning with push protection,
+  and private vulnerability reporting.
 - Dependabot (`.github/dependabot.yml`) checks NuGet packages, base images, compose images and GitHub Actions weekly.
   .NET major versions of the base images are ignored: an upgrade to a new major version is planned separately.
   CI does not run n8n or the LLM, so updates of those images must pass the smoke test before merging.
-- Images and actions are not pinned by digest (accepted, SF-07).
+- The base images and the first-party actions are not pinned by digest (accepted, SF-07). n8n and Ollama images
+  are third-party: they are not part of the CI scan, because their vulnerabilities can only be fixed upstream;
+  update them through Dependabot.

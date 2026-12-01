@@ -231,8 +231,9 @@ counted separately) and answers `429` above that. The limit is configurable with
   All smoke tests passed.
   ```
 - **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the build and the .NET tests, builds the
-  Docker image and checks that the container starts and reports healthy, on every pull request and every push
-  to `main`. The smoke test and the evaluation need the LLM and therefore run locally only.
+  Docker image, scans it for known vulnerabilities with Trivy and checks that the container starts and reports
+  healthy, on every pull request and every push to `main`. GitHub additionally runs CodeQL code scanning,
+  Dependabot alerts and secret scanning. The smoke test and the evaluation need the LLM and therefore run locally only.
 
 ## Model evaluation
 
@@ -267,7 +268,7 @@ docs/security/               Threat model, security requirements, architecture a
 The security review of Phase 8 is documented in [`docs/security/`](docs/security):
 
 - [Threat model](docs/security/THREAT-MODEL.md) – data flow, trust boundaries, STRIDE, findings SF-01 to SF-12 and their decisions
-- [Security requirements](docs/security/SECURITY-REQUIREMENTS.md) – 24 testable requirements, each linked to a test or review
+- [Security requirements](docs/security/SECURITY-REQUIREMENTS.md) – 27 testable requirements, each linked to a test or review
 - [Security architecture](docs/security/SECURITY-ARCHITECTURE.md) – defense in depth, keys and their permissions, key rotation, personal data
 - [Security checklist](docs/security/SECURITY-CHECKLIST.md) – OWASP API Security Top 10 (2023)
 
