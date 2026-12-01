@@ -13,6 +13,7 @@ Docker Compose; no cloud account or API key for an AI provider is needed.
 ```http
 POST http://localhost:5678/webhook/support-request
 Content-Type: application/json
+X-Webhook-Key: <SMARTFLOW_WEBHOOK_KEY>
 
 {
   "text": "Since this morning every invoice fails with error 500 and we cannot bill customers.",
@@ -61,7 +62,7 @@ flowchart LR
         db[("SQLite<br/>Docker volume")]
     end
 
-    client -- "POST /webhook/support-request" --> n8n
+    client -- "POST /webhook/support-request (X-Webhook-Key)" --> n8n
     n8n -- "chat request with JSON schema" --> ollama
     n8n -- "POST /api/requests (X-Api-Key)" --> api
     api -- "EF Core" --> db
@@ -109,8 +110,8 @@ cd smartflow-ai-automation
 Copy-Item .env.example .env
 ```
 
-Replace the three placeholder secrets in `.env` (`SMARTFLOW_API_KEY`, `SMARTFLOW_READ_API_KEY`, `N8N_ENCRYPTION_KEY`)
-with different long random values. This prints a suitable value; run it once per secret:
+Replace the four placeholder secrets in `.env` (`SMARTFLOW_API_KEY`, `SMARTFLOW_READ_API_KEY`,
+`SMARTFLOW_WEBHOOK_KEY`, `N8N_ENCRYPTION_KEY`) with different long random values. This prints a suitable value; run it once per secret:
 
 ```powershell
 $bytes = New-Object byte[] 32
@@ -143,19 +144,27 @@ The model is pulled inside the Ollama container, so it does not interfere with a
    docker compose exec n8n n8n import:workflow --input=/tmp/workflow.json
    ```
 
-3. **Credentials → Create credential → Header Auth**, named `SmartFlow API key`,
-   with name `X-Api-Key` and the `SMARTFLOW_API_KEY` value from your `.env` as value.
-4. Open the workflow, select this credential in the **Save to SmartFlow API** node and click **Publish**.
+3. **Overview → Credentials → Create credential → Header Auth**, twice:
+
+   | Credential name | Header name | Value from `.env` |
+   |---|---|---|
+   | `SmartFlow API key` | `X-Api-Key` | `SMARTFLOW_API_KEY` |
+   | `SmartFlow webhook key` | `X-Webhook-Key` | `SMARTFLOW_WEBHOOK_KEY` |
+
+4. Open the workflow, select `SmartFlow webhook key` in the **Webhook** node and `SmartFlow API key`
+   in the **Save to SmartFlow API** node, then click **Publish**.
 
 **4. Send a request**
 
 ```powershell
+$webhookKey = Read-Host 'SMARTFLOW_WEBHOOK_KEY from .env'
 $body = @{
     text        = 'I was charged twice for my subscription this month.'
     senderEmail = 'customer@example.com'
 } | ConvertTo-Json
 $uri = 'http://localhost:5678/webhook/support-request'
-Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json' -Body $body
+$headers = @{ 'X-Webhook-Key' = $webhookKey }
+Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json' -Body $body -Headers $headers
 ```
 
 On a CPU without GPU one classification takes roughly 10–35 seconds; the first request also loads the model.
@@ -189,25 +198,29 @@ counted separately) and answers `429` above that. The limit is configurable with
 | What | Command | Needs | Result (2026-12-01) |
 |---|---|---|---|
 | Unit and integration tests | `dotnet test` | .NET 10 SDK | 74/74 passed |
-| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, read key in `.env` | 12/12 passed |
+| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, keys in `.env` | 16/16 passed |
 | Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Running stack, model pulled | see below |
 
 - The **.NET tests** cover input validation, API key protection, filtering and paging, persistence across an
   application restart with a real SQLite file, and that the prompt, schema and model inside the n8n workflow stay
   identical to [`prompts/`](prompts).
-- The **smoke test** sends real requests through n8n, the LLM and the API and checks the `201` and `400` contract.
+- The **smoke test** sends real requests through n8n, the LLM and the API and checks the HTTP contract,
+  including the authentication and size limits.
   It stores one real request in the database. Output of a real run:
 
   ```text
   PASS  API health returns 200
   PASS  API rejects writes without API key (401)
   PASS  API rejects reads without API key (401)
+  PASS  Webhook rejects requests without the webhook key (403)
+  PASS  Webhook rejects a wrong webhook key (403)
+  PASS  Webhook rejects bodies over 1 MB before the workflow runs
   PASS  Webhook classifies a valid request (201)
   PASS  Category is one of the four allowed values
   PASS  Priority is one of the three allowed values
   PASS  Model name is recorded
   PASS  Classified request is stored in the database
-        (Billing/High in 10.9s)
+        (Billing/High in 8.5s)
   PASS  Webhook rejects empty text with 400 and the expected message
   PASS  Webhook rejects missing text with 400 and the expected message
   PASS  Webhook rejects text over 5000 chars with 400 and the expected message

@@ -11,7 +11,9 @@ param(
     [string] $ApiUrl = 'http://localhost:8080',
     [string] $WebhookUrl = 'http://localhost:5678/webhook/support-request',
     # Read API key for GET /api/requests. Defaults to $env:SMARTFLOW_READ_API_KEY, then to the value in .env.
-    [string] $ReadApiKey
+    [string] $ReadApiKey,
+    # Key for the n8n webhook (X-Webhook-Key). Defaults to $env:SMARTFLOW_WEBHOOK_KEY, then to the value in .env.
+    [string] $WebhookKey
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +33,11 @@ if (-not $ReadApiKey) { $ReadApiKey = $env:SMARTFLOW_READ_API_KEY }
 if (-not $ReadApiKey) { $ReadApiKey = Get-DotEnvValue 'SMARTFLOW_READ_API_KEY' }
 if (-not $ReadApiKey) { throw 'No read API key: set SMARTFLOW_READ_API_KEY in .env or pass -ReadApiKey.' }
 $readHeaders = @{ 'X-Api-Key' = $ReadApiKey }
+
+if (-not $WebhookKey) { $WebhookKey = $env:SMARTFLOW_WEBHOOK_KEY }
+if (-not $WebhookKey) { $WebhookKey = Get-DotEnvValue 'SMARTFLOW_WEBHOOK_KEY' }
+if (-not $WebhookKey) { throw 'No webhook key: set SMARTFLOW_WEBHOOK_KEY in .env or pass -WebhookKey.' }
+$webhookHeaders = @{ 'X-Webhook-Key' = $WebhookKey }
 
 # Sends a request and returns status code and parsed JSON body, also for 4xx/5xx responses.
 function Invoke-Json([string] $Method, [string] $Url, [string] $Body = $null, [hashtable] $Headers = @{}) {
@@ -70,9 +77,22 @@ Test-Check 'API rejects writes without API key (401)' ($noKey.Status -eq 401) "s
 $readNoKey = Invoke-Json GET "$ApiUrl/api/requests"
 Test-Check 'API rejects reads without API key (401)' ($readNoKey.Status -eq 401) "status $($readNoKey.Status)"
 
+# --- Webhook: requests without the right key are rejected by n8n before the workflow (and the LLM) runs ---
+# The body is invalid on purpose: without authentication it would be answered with 400 instead.
+$webhookNoKey = Invoke-Json POST $WebhookUrl '{"text":""}'
+Test-Check 'Webhook rejects requests without the webhook key (403)' ($webhookNoKey.Status -eq 403) "status $($webhookNoKey.Status): $($webhookNoKey.Raw)"
+
+$webhookWrongKey = Invoke-Json POST $WebhookUrl '{"text":""}' @{ 'X-Webhook-Key' = 'wrong-key' }
+Test-Check 'Webhook rejects a wrong webhook key (403)' ($webhookWrongKey.Status -eq 403) "status $($webhookWrongKey.Status): $($webhookWrongKey.Raw)"
+
+# n8n's body parser rejects bodies over N8N_PAYLOAD_SIZE_MAX (1 MB) before the workflow runs.
+# n8n reports this as 500, not 413; the check makes sure the request is not processed.
+$tooLarge = Invoke-Json POST $WebhookUrl ('{"text":"' + ('a' * 1200000) + '"}') $webhookHeaders
+Test-Check 'Webhook rejects bodies over 1 MB before the workflow runs' ($tooLarge.Status -in 413, 500 -and -not $tooLarge.Json.id) "status $($tooLarge.Status): $($tooLarge.Raw)"
+
 # --- Webhook: happy path ---
 $watch = [Diagnostics.Stopwatch]::StartNew()
-$created = Invoke-Json POST $WebhookUrl '{"text":"Since this morning every invoice fails with error 500 and we cannot bill customers.","senderEmail":"customer@example.com"}'
+$created = Invoke-Json POST $WebhookUrl '{"text":"Since this morning every invoice fails with error 500 and we cannot bill customers.","senderEmail":"customer@example.com"}' $webhookHeaders
 $watch.Stop()
 Test-Check 'Webhook classifies a valid request (201)' ($created.Status -eq 201) "status $($created.Status): $($created.Raw)"
 if ($created.Status -eq 201) {
@@ -94,7 +114,7 @@ $invalidInputs = [ordered]@{
     'malformed email'      = @{ Body = '{"text":"Hello","senderEmail":"not-an-email"}'; Error = '"senderEmail" must be a valid email address.' }
 }
 foreach ($case in $invalidInputs.GetEnumerator()) {
-    $result = Invoke-Json POST $WebhookUrl $case.Value.Body
+    $result = Invoke-Json POST $WebhookUrl $case.Value.Body $webhookHeaders
     Test-Check "Webhook rejects $($case.Key) with 400 and the expected message" ($result.Status -eq 400 -and $result.Json.error -ceq $case.Value.Error) "status $($result.Status): $($result.Raw)"
 }
 

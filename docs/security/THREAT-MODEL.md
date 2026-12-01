@@ -29,6 +29,7 @@ SmartFlow is a portfolio project, not a hosted service.
 | Stored support requests (text, `senderEmail`) | Personal data (GDPR) |
 | `SMARTFLOW_API_KEY` (write key) | Allows writing records to the API |
 | `SMARTFLOW_READ_API_KEY` (read key) | Allows reading all stored personal data |
+| `SMARTFLOW_WEBHOOK_KEY` (webhook key) | Allows submitting requests, which starts LLM calls and creates records |
 | `N8N_ENCRYPTION_KEY` and the n8n owner account | Control over workflows and stored credentials |
 | Classification integrity (category, priority) | Wrong priorities delay urgent customer issues |
 | CPU and memory of the host | One LLM call keeps the CPU busy for 10–35 seconds |
@@ -39,7 +40,7 @@ SmartFlow is a portfolio project, not a hosted service.
 |---|---|
 | **Customer** (untrusted) | Controls the full request text and `senderEmail` |
 | **Local process or user on the same machine** | Can reach every port bound to `127.0.0.1` |
-| **Website opened in the developer's browser** | Can send some cross-origin requests to `localhost`; whether they reach the webhook is checked under SF-05 |
+| **Website opened in the developer's browser** | Can send some cross-origin requests to `localhost`; since SF-05 the webhook needs a custom header, which such a website cannot send without a CORS preflight |
 | **Network attacker** | No access while ports stay on `127.0.0.1`; relevant as soon as the stack is exposed |
 | **Supply chain** | Base images, NuGet packages, GitHub Actions, the LLM model file |
 
@@ -70,7 +71,7 @@ flowchart LR
 
 | Trust boundary | What crosses it | Main control |
 |---|---|---|
-| **TB1** customer → n8n | Request text and email from an untrusted source | Input validation in the Build LLM request node (`400`) |
+| **TB1** customer → n8n | Request text and email from an untrusted source | Webhook key (`403`, SF-05), 1 MB body limit, input validation in the Build LLM request node (`400`) |
 | **TB2** n8n ↔ LLM | Untrusted text goes in; the answer is untrusted as well | JSON schema output, re-validation in the API |
 | **TB3** n8n → API | Classified record | `X-Api-Key`, DataAnnotations validation |
 | **TB4** reader → API | Stored personal data goes out | Separate read key in `X-Api-Key` (SF-01) |
@@ -83,7 +84,7 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 
 | Element | S | T | R | I | D | E |
 |---|---|---|---|---|---|---|
-| Webhook (TB1) | SF-05 | SF-08 | SF-11 | – | SF-03, SF-05 | – |
+| Webhook (TB1) | Mitigated (webhook key, SF-05) | SF-08 | SF-11 | – | SF-05 (residual) | – |
 | LLM (TB2) | – | SF-08 | – | – | SF-04 | SF-08 (limited) |
 | API write (TB3) | Mitigated (API key) | Mitigated (validation) | SF-11 | SF-02 | SF-03, SF-04 | – |
 | API read (TB4) | Mitigated (read key, SF-01) | – | SF-11 | Mitigated (read key, SF-01) | SF-04 | – |
@@ -101,9 +102,9 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 |---|---|---|---|---|---|
 | SF-01 | `GET /api/requests` and `GET /api/requests/{id}` need no authentication and return `originalText` and `senderEmail`. | S, I | Medium | High | **Fixed:** reads need a separate read key; the write key cannot read and the read key cannot write |
 | SF-02 | The API key check uses `CryptographicOperations.FixedTimeEquals` on the raw bytes. It returns early when the lengths differ, so timing can reveal the key length. | I | Low | Low | **Fixed:** both keys are hashed with SHA-256 before the comparison, so the compared inputs are always 32 bytes |
-| SF-03 | No explicit request body size limit. Kestrel accepts up to about 30 MB; the 5000-character limit is checked only after the body was read and deserialized. | D | Low | Medium | **Fixed (API):** `POST /api/requests` accepts at most 64 KB and answers `413` before deserializing; the webhook side is handled with SF-05 |
+| SF-03 | No explicit request body size limit. Kestrel accepts up to about 30 MB; the 5000-character limit is checked only after the body was read and deserialized. | D | Low | Medium | **Fixed (API):** `POST /api/requests` accepts at most 64 KB and answers `413` before deserializing. **Fixed (webhook, with SF-05):** n8n rejects bodies over 1 MB before the workflow runs (reported by n8n as `500`) |
 | SF-04 | No rate limiting. Each webhook call keeps the CPU busy for 10–35 seconds; many parallel calls make the stack unusable. | D | Low | High | **Fixed (API):** fixed window of 60 requests per minute per key role (write key, read key, no valid key), so anonymous traffic cannot block n8n or readers; `429` when exceeded. The LLM load behind the webhook is handled with SF-05 |
-| SF-05 | The n8n webhook has no authentication. Anyone who can reach port 5678 can trigger LLM calls and create records. Whether a website open in the developer's browser can do the same (for example with a form-encoded "simple" cross-origin request) is to be verified during the fix. | S, D | Medium | High | Fix – design decision needed |
+| SF-05 | The n8n webhook has no authentication. Anyone who can reach port 5678 can trigger LLM calls and create records. Whether a website open in the developer's browser can do the same (for example with a form-encoded "simple" cross-origin request) is to be verified during the fix. | S, D | Medium | High | **Fixed:** the webhook requires `X-Webhook-Key` (n8n Header Auth credential) and answers `403` before the workflow runs; a custom header also forces a CORS preflight, so a website cannot send it as a "simple" request. n8n accepts at most 1 MB (`N8N_PAYLOAD_SIZE_MAX`) and Ollama queues at most 4 requests (`OLLAMA_MAX_QUEUE`). **Residual:** a client with the webhook key can still keep the CPU busy; there is no rate limit in front of n8n |
 | SF-06 | n8n stores the data of every execution (request text, email, LLM answer) in its own database. | I | Low | Medium | Fix (retention settings) |
 | SF-07 | Supply chain: `aspnet:10.0` and `sdk:10.0` are floating tags, GitHub Actions are pinned by tag rather than commit SHA, and there are no automated dependency updates. | T, E | Low | Low | Partly fix (Dependabot); document the rest |
 | SF-08 | Prompt injection: text inside a request can change the classification. All three evaluated models followed an injected instruction (eval sample #13). The LLM has no tools, so the impact is limited to the classification fields. | T | Medium | Medium | Accept and document; output is schema-bound and re-validated |

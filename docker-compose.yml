@@ -32,6 +32,8 @@ services:
       # Do not send anonymous usage data to n8n.
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_PERSONALIZATION_ENABLED: "false"
+      # Maximum request body size in MB (default 16). Support requests are far below 1 MB (SF-05).
+      N8N_PAYLOAD_SIZE_MAX: "1"
     volumes:
       # Workflows, credentials and the n8n user account live here.
       - n8n_data:/home/node/.n8n
@@ -50,6 +52,9 @@ services:
     environment:
       # Keep the model in memory for 30 minutes after the last request to avoid reload delays.
       OLLAMA_KEEP_ALIVE: "30m"
+      # At most 4 waiting requests; more are rejected at once (n8n answers 502) instead of piling up
+      # for minutes on a CPU-only machine (SF-05).
+      OLLAMA_MAX_QUEUE: "4"
     volumes:
       # Downloaded models (several GB) survive container rebuilds.
       - ollama_data:/root/.ollama
