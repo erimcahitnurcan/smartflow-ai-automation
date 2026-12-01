@@ -34,6 +34,12 @@ services:
       N8N_PERSONALIZATION_ENABLED: "false"
       # Maximum request body size in MB (default 16). Support requests are far below 1 MB (SF-05).
       N8N_PAYLOAD_SIZE_MAX: "1"
+      # Execution data contains the customer's text and email (SF-06). Successful results are already
+      # stored by the API, so n8n keeps no copy of them; failed executions are kept 7 days for debugging.
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: "none"
+      EXECUTIONS_DATA_SAVE_ON_ERROR: "all"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
     volumes:
       # Workflows, credentials and the n8n user account live here.
       - n8n_data:/home/node/.n8n

@@ -48,7 +48,7 @@ A real response from the local stack (classified in about 9 seconds on a laptop 
 - **Tested on three levels:** 74 unit and integration tests, an end-to-end smoke test against the running stack,
   and CI on every pull request (build with warnings as errors, tests, Docker image build).
 - **Local-first and private by default:** all ports are bound to `127.0.0.1`, secrets live only in `.env`,
-  and n8n telemetry is disabled.
+  n8n telemetry is disabled, and n8n keeps no copy of successfully processed requests.
 
 ## Architecture
 
@@ -198,7 +198,7 @@ counted separately) and answers `429` above that. The limit is configurable with
 | What | Command | Needs | Result (2026-12-01) |
 |---|---|---|---|
 | Unit and integration tests | `dotnet test` | .NET 10 SDK | 74/74 passed |
-| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, keys in `.env` | 16/16 passed |
+| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, keys in `.env` | 17/17 passed |
 | Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Running stack, model pulled | see below |
 
 - The **.NET tests** cover input validation, API key protection, filtering and paging, persistence across an
@@ -220,7 +220,8 @@ counted separately) and answers `429` above that. The limit is configurable with
   PASS  Priority is one of the three allowed values
   PASS  Model name is recorded
   PASS  Classified request is stored in the database
-        (Billing/High in 8.5s)
+        (Billing/High in 10.4s)
+  PASS  n8n does not store successful executions
   PASS  Webhook rejects empty text with 400 and the expected message
   PASS  Webhook rejects missing text with 400 and the expected message
   PASS  Webhook rejects text over 5000 chars with 400 and the expected message

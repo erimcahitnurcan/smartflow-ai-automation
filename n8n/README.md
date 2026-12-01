@@ -31,6 +31,13 @@ X-Webhook-Key: <SMARTFLOW_WEBHOOK_KEY from .env>
 | `500 Internal Server Error` | Body larger than 1 MB (`N8N_PAYLOAD_SIZE_MAX`); rejected by n8n before the workflow runs. n8n reports this as 500, not 413 | `{ "message": "There was a problem executing the workflow" }` |
 | `502 Bad Gateway` | The LLM call, parsing or saving failed, or Ollama's queue is full (`OLLAMA_MAX_QUEUE`) | `{ "error": "The request could not be classified or stored. ..." }` – details are only in the n8n execution log |
 
+## Execution data
+
+Execution data contains the customer's text and email. `docker-compose.yml` therefore sets
+`EXECUTIONS_DATA_SAVE_ON_SUCCESS=none` (the API already stores the result) and keeps failed executions
+for 7 days (`EXECUTIONS_DATA_MAX_AGE=168`) for debugging. As a consequence, successful runs do not appear
+under **Executions** in the n8n UI.
+
 ## Smoke test
 
 `.\scripts\smoke-test.ps1` checks this contract end to end against the running stack

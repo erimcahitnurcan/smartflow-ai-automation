@@ -62,6 +62,24 @@ function Invoke-Json([string] $Method, [string] $Url, [string] $Body = $null, [h
     [pscustomobject]@{ Status = $status; Json = $json; Raw = $content }
 }
 
+# Number of successful executions kept in n8n's database (read-only query inside the container).
+# With EXECUTIONS_DATA_SAVE_ON_SUCCESS=none, n8n soft-deletes a finished execution at once (deletedAt is set)
+# and removes its data in the next hard-delete run (EXECUTIONS_DATA_HARD_DELETE_BUFFER, default 1 hour).
+function Get-N8nSuccessExecutionCount {
+    $query = @'
+const sqlite3 = require('/usr/local/lib/node_modules/n8n/node_modules/sqlite3');
+const db = new sqlite3.Database('/home/node/.n8n/database.sqlite', sqlite3.OPEN_READONLY);
+db.get("SELECT COUNT(*) AS n FROM execution_entity WHERE status = 'success' AND deletedAt IS NULL", (err, row) => {
+  if (err) { console.error(err.message); process.exit(1); }
+  console.log(row.n);
+  db.close();
+});
+'@
+    $count = $query | docker compose exec -T n8n node -
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the n8n execution count.' }
+    [int] $count
+}
+
 function Test-Check([string] $Name, [bool] $Passed, [string] $Detail) {
     if ($Passed) { Write-Host "PASS  $Name" -ForegroundColor Green }
     else { Write-Host "FAIL  $Name -> $Detail" -ForegroundColor Red; $script:failures++ }
@@ -91,6 +109,7 @@ $tooLarge = Invoke-Json POST $WebhookUrl ('{"text":"' + ('a' * 1200000) + '"}') 
 Test-Check 'Webhook rejects bodies over 1 MB before the workflow runs' ($tooLarge.Status -in 413, 500 -and -not $tooLarge.Json.id) "status $($tooLarge.Status): $($tooLarge.Raw)"
 
 # --- Webhook: happy path ---
+$successExecutionsBefore = Get-N8nSuccessExecutionCount
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $created = Invoke-Json POST $WebhookUrl '{"text":"Since this morning every invoice fails with error 500 and we cannot bill customers.","senderEmail":"customer@example.com"}' $webhookHeaders
 $watch.Stop()
@@ -102,6 +121,10 @@ if ($created.Status -eq 201) {
     $stored = Invoke-Json GET "$ApiUrl/api/requests/$($created.Json.id)" -Headers $readHeaders
     Test-Check 'Classified request is stored in the database' ($stored.Status -eq 200 -and $stored.Json.summary -eq $created.Json.summary) "status $($stored.Status)"
     Write-Host ("      ({0}/{1} in {2:N1}s)" -f $created.Json.category, $created.Json.priority, $watch.Elapsed.TotalSeconds)
+
+    # SF-06: the API already stores the result, so n8n must not keep a second copy of the personal data.
+    $successExecutionsAfter = Get-N8nSuccessExecutionCount
+    Test-Check 'n8n does not store successful executions' ($successExecutionsAfter -eq $successExecutionsBefore) "stored successful executions went from $successExecutionsBefore to $successExecutionsAfter"
 }
 
 # --- Webhook: invalid input must be rejected with 400 and a clean message, before calling the LLM ---
