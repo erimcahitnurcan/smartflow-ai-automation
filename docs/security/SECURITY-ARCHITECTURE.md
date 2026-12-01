@@ -82,7 +82,8 @@ only because it never leaves the machine (SF-10).
   non-root `app` user.
 - n8n and Ollama images are pinned to exact versions in `docker-compose.yml`.
 - CI (`.github/workflows/ci.yml`) runs with `contents: read`, builds with warnings as errors, runs the tests,
-  builds the image and validates both compose configurations.
+  builds the image, starts the container until `/health` answers, and validates both compose configurations.
 - Dependabot (`.github/dependabot.yml`) checks NuGet packages, base images, compose images and GitHub Actions weekly.
+  .NET major versions of the base images are ignored: an upgrade to a new major version is planned separately.
   CI does not run n8n or the LLM, so updates of those images must pass the smoke test before merging.
 - Images and actions are not pinned by digest (accepted, SF-07).

@@ -230,9 +230,9 @@ counted separately) and answers `429` above that. The limit is configurable with
 
   All smoke tests passed.
   ```
-- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the build and the .NET tests and builds the
-  Docker image on every pull request and every push to `main`. The smoke test and the evaluation need the LLM
-  and therefore run locally only.
+- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the build and the .NET tests, builds the
+  Docker image and checks that the container starts and reports healthy, on every pull request and every push
+  to `main`. The smoke test and the evaluation need the LLM and therefore run locally only.
 
 ## Model evaluation
 

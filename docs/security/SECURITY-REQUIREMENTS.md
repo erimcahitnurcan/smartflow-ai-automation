@@ -57,7 +57,7 @@ Each requirement is testable and names how it is verified:
 | SR-21 | Every published port is bound to `127.0.0.1`. | Review: `docker-compose.yml` |
 | SR-22 | Ollama is not published on the host unless `docker-compose.eval.yml` is used (SF-09). | Smoke: *Ollama is not reachable from the host* |
 | SR-23 | The API container runs as the non-root `app` user. | Review: `USER app` in `Dockerfile` |
-| SR-24 | Every pull request builds with warnings as errors, runs the tests and builds the Docker image; dependencies are checked weekly (SF-07). | Review: `.github/workflows/ci.yml`, `.github/dependabot.yml` |
+| SR-24 | Every pull request builds with warnings as errors, runs the tests, builds the Docker image and checks that the container starts and reports healthy; dependencies are checked weekly, without .NET major version jumps (SF-07). | Review: `.github/workflows/ci.yml`, `.github/dependabot.yml` |
 
 ## Not required (accepted risks)
 
