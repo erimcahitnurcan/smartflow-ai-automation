@@ -29,11 +29,11 @@ findings (`SF-nn`, [threat model](THREAT-MODEL.md)) or files.
 | No personal email address in commits and tags | ✅ | SR-20; old commits with a personal address were removed from the history before v1.0.0 |
 | Personal data minimised and retention defined | ⚠️ | n8n keeps no successful executions (SR-17); the API database has no retention period or delete endpoint (SF-12) |
 | Dependencies without known vulnerabilities | ✅ | `dotnet list package --vulnerable --include-transitive`: none found (2026-12-01); Dependabot alerts: 0 open; Dependabot weekly (SR-24) |
-| Container image without fixable HIGH/CRITICAL vulnerabilities | ✅ | Trivy 0.76.2 on the API image (Ubuntu 24.04, .NET 10.0.15): 0 fixable HIGH/CRITICAL; all severities: 6 LOW, 34 MEDIUM (2026-12-01). Enforced in CI (SR-25) |
+| Container image without fixable HIGH/CRITICAL vulnerabilities | ✅ | Trivy 0.76.2 on the API image (Ubuntu 24.04, .NET 10.0.15): 0 fixable HIGH/CRITICAL; all severities: 6 LOW, 34 MEDIUM (2026-12-01). n8n: the official 3.4.1 image has 16 fixable HIGH/CRITICAL (2.49.6, 2.49.9 and 3.5.0 too); the hardened image (`n8n/Dockerfile`) has 2, both inside n8n's own dependencies and accepted until 2027-03-01 (SF-07). Enforced in CI (SR-25) |
 | Static code analysis | ✅ | CodeQL default setup (C#, GitHub Actions): 0 alerts (2026-12-01) (SR-27) |
 | Leaked secrets | ✅ | GitHub secret scanning of the full history: 0 alerts; push protection on (SR-27) |
 | `main` protected | ✅ | Ruleset: pull request and passing CI required, no deletion or force push (SR-26) |
-| Security behaviour covered by automated tests | ✅ | 60 of the 74 .NET test cases (including the input validation cases) and 11 of the 18 smoke checks are referenced by the security requirements |
+| Security behaviour covered by automated tests | ✅ | 60 of the 74 .NET test cases (including the input validation cases) and 11 of the 17 smoke checks are referenced by the security requirements |
 | Threats modelled and decisions documented | ✅ | [Threat model](THREAT-MODEL.md): STRIDE, findings SF-01 to SF-12 with decisions |
 
 ## How to repeat this review

@@ -80,18 +80,23 @@ only because it never leaves the machine (SF-10).
 
 - The API image is built in two stages; the runtime stage contains only the ASP.NET Core runtime and runs as the
   non-root `app` user.
-- n8n and Ollama images are pinned to exact versions in `docker-compose.yml`.
+- The Ollama image is pinned to an exact version in `docker-compose.yml`. n8n is built from `n8n/Dockerfile`:
+  the pinned official image plus the fixed Alpine packages, without npm (community nodes are disabled).
 - CI (`.github/workflows/ci.yml`) runs with `contents: read`, builds with warnings as errors, runs the tests,
-  builds the image, scans it with Trivy (fails on fixable HIGH or CRITICAL vulnerabilities), starts the container
-  until `/health` answers, and validates both compose configurations. The Trivy action is pinned by commit SHA.
+  builds the API and n8n images, scans both with Trivy (fails on fixable HIGH or CRITICAL vulnerabilities; the
+  accepted n8n findings are listed with an expiry date in `n8n/.trivyignore`), starts each container until its
+  health endpoint answers, and validates both compose configurations. The Trivy action is pinned by commit SHA.
 - `main` is protected by a ruleset: changes only through pull requests, the CI checks *Build and test* and
   *Docker image builds* are required (accepted only from GitHub Actions), no deletion, no force push.
 - GitHub Advanced Security features for public repositories are enabled: CodeQL code scanning (C# and GitHub
   Actions), Dependabot alerts, malware alerts and security updates, secret scanning with push protection,
   and private vulnerability reporting.
-- Dependabot (`.github/dependabot.yml`) checks NuGet packages, base images, compose images and GitHub Actions weekly.
+- Dependabot (`.github/dependabot.yml`) checks NuGet packages, the base images of both Dockerfiles, the compose
+  images and GitHub Actions weekly. `n8n/Dockerfile` uses the Docker Hub name `n8nio/n8n` (same image as
+  `docker.n8n.io/n8nio/n8n`), which Dependabot can look up.
   .NET major versions of the base images are ignored: an upgrade to a new major version is planned separately.
   CI does not run n8n or the LLM, so updates of those images must pass the smoke test before merging.
-- The base images and the first-party actions are not pinned by digest (accepted, SF-07). n8n and Ollama images
-  are third-party: they are not part of the CI scan, because their vulnerabilities can only be fixed upstream;
-  update them through Dependabot.
+- The base images and the first-party actions are not pinned by digest (accepted, SF-07). The n8n image is not
+  reproducible: `apk upgrade` installs the newest fixed packages at build time, so CI scans every build. The Ollama
+  image is third-party and not part of the CI scan, because its vulnerabilities can only be fixed upstream;
+  update it through Dependabot.
