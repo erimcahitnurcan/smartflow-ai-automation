@@ -259,7 +259,19 @@ prompts/                     System prompt and JSON output schema used by the wo
 eval/                        Model evaluation script, samples and results
 scripts/                     Smoke test and n8n export script
 docs/                        Architecture notes
+docs/security/               Threat model, security requirements, architecture and checklist
 ```
+
+## Security
+
+The security review of Phase 8 is documented in [`docs/security/`](docs/security):
+
+- [Threat model](docs/security/THREAT-MODEL.md) – data flow, trust boundaries, STRIDE, findings SF-01 to SF-12 and their decisions
+- [Security requirements](docs/security/SECURITY-REQUIREMENTS.md) – 24 testable requirements, each linked to a test or review
+- [Security architecture](docs/security/SECURITY-ARCHITECTURE.md) – defense in depth, keys and their permissions, key rotation, personal data
+- [Security checklist](docs/security/SECURITY-CHECKLIST.md) – OWASP API Security Top 10 (2023)
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Known limitations
 
@@ -270,6 +282,8 @@ production version would do instead:
 |---|---|---|
 | **Prompt injection.** All three evaluated models followed an instruction hidden in a request (sample #13), even though the system prompt forbids it. | A customer can influence their own category and priority. | Treat the classification as a suggestion that a human can review and correct; add a larger model or a second check for suspicious texts; never let LLM output trigger actions on its own. |
 | **Reading is protected by a shared read key, not by user accounts.** | Everyone with the read key sees all stored requests, including `senderEmail`; there is no per-user access or audit trail. | Authenticate individual readers (for example OAuth 2.0 / JWT with roles), log who read what, and return email addresses only where needed (GDPR data minimisation). |
+| **Stored requests are never deleted.** There is no retention period and no delete endpoint. | Personal data is kept longer than needed, and a customer's request to erase their data (GDPR) cannot be fulfilled through the API. | A retention period with automatic deletion and an authenticated delete endpoint. |
+| **A holder of the webhook key is not rate limited.** | One client with the key can keep the CPU busy with LLM calls. | A rate limit per client in front of n8n (for example in a reverse proxy) and an asynchronous queue. |
 | **No HTTPS.** All services use plain HTTP. | Acceptable on `localhost` only; the API key and personal data would travel unencrypted over a network. | Terminate TLS at a reverse proxy (for example Caddy, nginx or a cloud load balancer) and keep the services on a private network. |
 | **Database migrations run at application startup.** | Simple for a single instance, but several instances starting at once could race, and a failed migration stops the API. | Run migrations as a separate deployment step (for example an EF Core migration bundle in the release pipeline). |
 | **SQLite and a single API instance.** | No horizontal scaling; fine for a demo workload. | A server database such as PostgreSQL. |
@@ -285,9 +299,10 @@ production version would do instead:
 - [x] Phase 5 – AI integration (Ollama, model evaluation)
 - [x] Phase 6 – Testing and hardening
 - [x] Phase 7 – GitHub release
+- [x] Phase 8 – Security review and hardening
 
 Possible next steps: Claude API as an optional LLM provider (prepared in `.env.example`, not implemented),
-a human review step for low-confidence classifications, and authentication for the read endpoints.
+a human review step for low-confidence classifications, user accounts for readers, and a retention period with a delete endpoint.
 
 ## License
 

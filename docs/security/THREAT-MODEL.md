@@ -88,7 +88,7 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 | LLM (TB2) | – | SF-08 | – | – | SF-04 | SF-08 (limited) |
 | API write (TB3) | Mitigated (API key) | Mitigated (validation) | SF-11 | SF-02 | SF-03, SF-04 | – |
 | API read (TB4) | Mitigated (read key, SF-01) | – | SF-11 | Mitigated (read key, SF-01) | SF-04 | – |
-| Data stores | – | A1 | – | SF-06 | – | – |
+| Data stores | – | A1 | – | SF-06, SF-12 | – | – |
 | Ollama port | Mitigated (not published, SF-09) | – | – | – | Mitigated (SF-09) | – |
 | Transport | – | SF-10 | – | SF-10 | – | – |
 | Build and CI | – | SF-07 | – | – | – | SF-07 |
@@ -111,6 +111,7 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 | SF-09 | Ollama is published on host port 11435 without authentication (needed only by the evaluation script). | S, D | Low | High | **Fixed:** no host port by default; `docker-compose.eval.yml` publishes it only while evaluating. The smoke test checks that the port is closed |
 | SF-10 | No TLS. The API key and personal data travel in plain HTTP. | T, I | Low | High | Accept for local use; documented in README |
 | SF-11 | No audit trail of who read or wrote which record; request logging is at `Warning` level. | R | Low | Medium | Accept for local use; document |
+| SF-12 | Stored requests are kept indefinitely; there is no retention period and no way to delete one record (GDPR storage limitation and right to erasure). Found while writing the security architecture. | I | Low | Medium | Accept for local test data; a production version needs a retention period and a delete endpoint |
 
 ### Already in place (positive findings)
 
