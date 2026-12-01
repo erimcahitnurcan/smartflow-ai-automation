@@ -94,7 +94,7 @@ A successful execution (about 7 seconds on a laptop CPU):
 | Workflow | n8n 2.49 (webhook, Code and HTTP Request nodes) |
 | LLM | Ollama 0.40 with `llama3.2:3b`, structured JSON output |
 | Tests | xUnit, `WebApplicationFactory` integration tests, PowerShell smoke test |
-| Delivery | Docker, Docker Compose, GitHub Actions |
+| Delivery | Docker, Docker Compose, GitHub Actions, Dependabot |
 
 ## Quick start
 
