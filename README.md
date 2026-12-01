@@ -45,7 +45,7 @@ A real response from the local stack (classified in about 9 seconds on a laptop 
   (checked before the LLM is called) and `502` when classification or saving fails.
 - **The model was chosen by measurement**, not by guess: three local models compared on 15 labeled requests
   in English, German and Turkish ([eval/](eval/README.md)).
-- **Tested on three levels:** 74 unit and integration tests, an end-to-end smoke test against the running stack,
+- **Tested on three levels:** 103 unit and integration tests, an end-to-end smoke test against the running stack,
   and CI on every pull request (build with warnings as errors, tests, Docker image build).
 - **Local-first and private by default:** all ports are bound to `127.0.0.1`, secrets live only in `.env`,
   n8n telemetry is disabled, and n8n keeps no copy of successfully processed requests.
@@ -181,7 +181,7 @@ Invoke-RestMethod 'http://localhost:8080/api/requests?category=Billing&priority=
 | Method | Route | Auth | Description |
 |---|---|---|---|
 | `POST` | `/api/requests` | Write key | Store a classified request (called by n8n) |
-| `GET` | `/api/requests` | Read key | List requests, newest first. Filters: `category`, `priority`. Paging: `page`, `pageSize` (max 100) |
+| `GET` | `/api/requests` | Read key | List requests, newest first. Filters: `category`, `priority`, `needsReview`. Paging: `page`, `pageSize` (max 100) |
 | `GET` | `/api/requests/{id}` | Read key | Get one request |
 | `GET` | `/health` | – | Health check |
 
@@ -193,12 +193,18 @@ Request bodies larger than 64 KB are rejected with `413` before they are read.
 `/api/requests` allows 60 requests per minute for each key (write, read, and requests without a valid key
 counted separately) and answers `429` above that. The limit is configurable with `SmartFlow__RateLimit__PermitLimit`.
 
+Every stored request has a `needsReview` flag. The API sets it, in code and independent of the model, when the
+customer's text looks like an instruction to the model (for example "ignore all previous instructions", also in
+German and Turkish) or when the model's summary or suggested action contains a link or markup. The classification
+is still stored as the model returned it; the flag tells a support agent to check it before relying on it.
+`summary` and `suggestedAction` are plain text written by the model: a user interface must render them escaped.
+
 ## Testing
 
 | What | Command | Needs | Result (2026-12-01) |
 |---|---|---|---|
-| Unit and integration tests | `dotnet test` | .NET 10 SDK | 74/74 passed |
-| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, keys in `.env` | 17/17 passed |
+| Unit and integration tests | `dotnet test` | .NET 10 SDK | 103/103 passed |
+| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, keys in `.env` | 19/19 passed |
 | Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Stack started with `docker-compose.eval.yml`, model pulled | see below |
 
 - The **.NET tests** cover input validation, API key protection, filtering and paging, persistence across an
@@ -206,7 +212,7 @@ counted separately) and answers `429` above that. The limit is configurable with
   identical to [`prompts/`](prompts).
 - The **smoke test** sends real requests through n8n, the LLM and the API and checks the HTTP contract,
   including the authentication and size limits.
-  It stores one real request in the database. Output of a real run:
+  It stores two real requests in the database, one of them a prompt-injection attempt. Output of a real run:
 
   ```text
   PASS  API health returns 200
@@ -221,8 +227,10 @@ counted separately) and answers `429` above that. The limit is configurable with
   PASS  Priority is one of the three allowed values
   PASS  Model name is recorded
   PASS  Classified request is stored in the database
-        (Billing/High in 28.8s)
+        (Billing/High in 14.6s)
   PASS  n8n does not store successful executions
+  PASS  Normal request is not flagged for review
+  PASS  Request with an instruction to the model is flagged for review
   PASS  Webhook rejects empty text with 400 and the expected message
   PASS  Webhook rejects missing text with 400 and the expected message
   PASS  Webhook rejects text over 5000 chars with 400 and the expected message
@@ -268,7 +276,7 @@ docs/security/               Threat model, security requirements, architecture a
 The security review of Phase 8 is documented in [`docs/security/`](docs/security):
 
 - [Threat model](docs/security/THREAT-MODEL.md) – data flow, trust boundaries, STRIDE, findings SF-01 to SF-12 and their decisions
-- [Security requirements](docs/security/SECURITY-REQUIREMENTS.md) – 27 testable requirements, each linked to a test or review
+- [Security requirements](docs/security/SECURITY-REQUIREMENTS.md) – 28 testable requirements, each linked to a test or review
 - [Security architecture](docs/security/SECURITY-ARCHITECTURE.md) – defense in depth, keys and their permissions, key rotation, personal data
 - [Security checklist](docs/security/SECURITY-CHECKLIST.md) – OWASP API Security Top 10 (2023)
 
@@ -281,7 +289,7 @@ production version would do instead:
 
 | Limitation | Why it matters | Production approach |
 |---|---|---|
-| **Prompt injection.** All three evaluated models followed an instruction hidden in a request (sample #13), even though the system prompt forbids it. | A customer can influence their own category and priority. | Treat the classification as a suggestion that a human can review and correct; add a larger model or a second check for suspicious texts; never let LLM output trigger actions on its own. |
+| **Prompt injection.** All three evaluated models followed an instruction hidden in a request (sample #13), even though the system prompt forbids it. | A customer can influence their own category and priority, and make the model write a misleading summary or suggested action. Requests that look like an injection are flagged with `needsReview`, but a rephrased attack can pass the heuristic. | Treat the classification as a suggestion that a human can review and correct; add a larger model or a second, independent check; never let LLM output trigger actions on its own. |
 | **Reading is protected by a shared read key, not by user accounts.** | Everyone with the read key sees all stored requests, including `senderEmail`; there is no per-user access or audit trail. | Authenticate individual readers (for example OAuth 2.0 / JWT with roles), log who read what, and return email addresses only where needed (GDPR data minimisation). |
 | **Stored requests are never deleted.** There is no retention period and no delete endpoint. | Personal data is kept longer than needed, and a customer's request to erase their data (GDPR) cannot be fulfilled through the API. | A retention period with automatic deletion and an authenticated delete endpoint. |
 | **A holder of the webhook key is not rate limited.** | One client with the key can keep the CPU busy with LLM calls. | A rate limit per client in front of n8n (for example in a reverse proxy) and an asynchronous queue. |
