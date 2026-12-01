@@ -128,6 +128,54 @@ public sealed class SupportRequestEndpointsTests : IDisposable
         Assert.Equal(0, (await ListAsync()).TotalCount);
     }
 
+    // ---------- Request body size (SF-03) ----------
+
+    [Fact]
+    public async Task Post_with_body_over_64_KB_returns_413_and_stores_nothing()
+    {
+        // The in-memory TestServer does not enforce request size limits, so this test runs on real Kestrel,
+        // the server used in Docker.
+        using var factory = new SmartFlowApiFactory();
+        factory.UseKestrel(0);
+        factory.StartServer();
+        var payload = new
+        {
+            originalText = new string('a', 70_000),
+            category = "Billing",
+            priority = "High",
+            summary = "s",
+            suggestedAction = "a",
+            modelName = "m"
+        };
+
+        var response = await factory.CreateAuthorizedClient().PostAsJsonAsync("/api/requests", payload);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        var stored = await factory.CreateReadClient().GetFromJsonAsync<PagedResponse<SupportRequestResponse>>(
+            "/api/requests", TestJson.Options);
+        Assert.Equal(0, stored!.TotalCount);
+    }
+
+    [Fact]
+    public async Task Post_with_largest_valid_payload_is_accepted()
+    {
+        // Every text field at its maximum length with a multi-byte character, which JSON escapes as €.
+        var payload = new
+        {
+            originalText = new string('€', 5000),
+            senderEmail = "customer@example.com",
+            category = "Billing",
+            priority = "High",
+            summary = new string('€', 300),
+            suggestedAction = new string('€', 500),
+            modelName = new string('m', 100)
+        };
+
+        var response = await _factory.CreateAuthorizedClient().PostAsJsonAsync("/api/requests", payload);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
     // ---------- GET /api/requests/{id} ----------
 
     [Fact]

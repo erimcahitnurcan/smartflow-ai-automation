@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartFlow.Api.Contracts;
 using SmartFlow.Api.Data;
@@ -12,13 +13,18 @@ public static class SupportRequestEndpoints
     public const int DefaultPageSize = 20;
     public const int MaxPageSize = 100;
 
+    // The largest valid payload is about 35 KB (all fields at maximum length, non-ASCII text escaped as \uXXXX).
+    // Larger bodies are rejected with 413 before they are read and deserialized (SF-03).
+    public const long MaxRequestBodyBytes = 64 * 1024;
+
     public static IEndpointRouteBuilder MapSupportRequestEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/requests");
 
         // Writing (n8n) and reading (stored personal data) need different API keys.
         group.MapPost("/", Create)
-            .AddEndpointFilter(new ApiKeyEndpointFilter(ApiKeyEndpointFilter.WriteKeyConfiguration));
+            .AddEndpointFilter(new ApiKeyEndpointFilter(ApiKeyEndpointFilter.WriteKeyConfiguration))
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodyBytes));
         group.MapGet("/", List)
             .AddEndpointFilter(new ApiKeyEndpointFilter(ApiKeyEndpointFilter.ReadKeyConfiguration));
         group.MapGet("/{id:guid}", GetById)
