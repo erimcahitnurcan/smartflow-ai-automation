@@ -176,6 +176,82 @@ public sealed class SupportRequestEndpointsTests : IDisposable
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
+    // ---------- Rate limiting (SF-04) ----------
+
+    [Fact]
+    public async Task Requests_over_the_rate_limit_return_429()
+    {
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 2 };
+        var client = factory.CreateReadClient();
+
+        var first = await client.GetAsync("/api/requests");
+        var second = await client.GetAsync("/api/requests");
+        var third = await client.GetAsync("/api/requests");
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+    }
+
+    [Fact]
+    public async Task Rate_limit_is_shared_by_all_endpoints_of_one_key()
+    {
+        // Switching endpoints must not reset the limit.
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 2 };
+        var client = factory.CreateReadClient();
+
+        await client.GetAsync("/api/requests");
+        await client.GetAsync($"/api/requests/{Guid.NewGuid()}");
+        var third = await client.GetAsync("/api/requests");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+    }
+
+    [Fact]
+    public async Task Requests_without_a_valid_key_do_not_use_up_the_limit_of_key_holders()
+    {
+        // Rate limiting runs before the API key check. Anonymous traffic must not block n8n or readers.
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 2 };
+        var anonymous = factory.CreateClient();
+        var wrongKey = factory.CreateClientWithKey("wrong-key");
+
+        await anonymous.GetAsync("/api/requests");
+        await wrongKey.GetAsync("/api/requests");
+        var third = await anonymous.GetAsync("/api/requests");
+        var read = await factory.CreateReadClient().GetAsync("/api/requests");
+        var write = await factory.CreateAuthorizedClient().PostAsJsonAsync("/api/requests", Payload());
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, write.StatusCode);
+    }
+
+    [Fact]
+    public async Task Readers_do_not_use_up_the_limit_of_the_writer()
+    {
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 2 };
+        var reader = factory.CreateReadClient();
+
+        await reader.GetAsync("/api/requests");
+        await reader.GetAsync("/api/requests");
+        var write = await factory.CreateAuthorizedClient().PostAsJsonAsync("/api/requests", Payload());
+
+        Assert.Equal(HttpStatusCode.Created, write.StatusCode);
+    }
+
+    [Fact]
+    public async Task Health_endpoint_is_not_rate_limited()
+    {
+        // Docker and monitoring must still see the API as healthy while it limits clients.
+        using var factory = new SmartFlowApiFactory { ConfiguredRateLimit = 1 };
+        var client = factory.CreateClient();
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+        }
+    }
+
     // ---------- GET /api/requests/{id} ----------
 
     [Fact]

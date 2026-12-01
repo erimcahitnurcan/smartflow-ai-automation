@@ -17,9 +17,12 @@ public static class SupportRequestEndpoints
     // Larger bodies are rejected with 413 before they are read and deserialized (SF-03).
     public const long MaxRequestBodyBytes = 64 * 1024;
 
+    // Name of the rate limiter policy configured in Program.cs (SF-04).
+    public const string RateLimitPolicy = "support-requests";
+
     public static IEndpointRouteBuilder MapSupportRequestEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/requests");
+        var group = app.MapGroup("/api/requests").RequireRateLimiting(RateLimitPolicy);
 
         // Writing (n8n) and reading (stored personal data) need different API keys.
         group.MapPost("/", Create)

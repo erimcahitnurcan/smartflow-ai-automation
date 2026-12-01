@@ -44,7 +44,7 @@ A real response from the local stack (classified in about 9 seconds on a laptop 
   (checked before the LLM is called) and `502` when classification or saving fails.
 - **The model was chosen by measurement**, not by guess: three local models compared on 15 labeled requests
   in English, German and Turkish ([eval/](eval/README.md)).
-- **Tested on three levels:** 69 unit and integration tests, an end-to-end smoke test against the running stack,
+- **Tested on three levels:** 74 unit and integration tests, an end-to-end smoke test against the running stack,
   and CI on every pull request (build with warnings as errors, tests, Docker image build).
 - **Local-first and private by default:** all ports are bound to `127.0.0.1`, secrets live only in `.env`,
   and n8n telemetry is disabled.
@@ -181,12 +181,14 @@ the write key stored in n8n cannot read the stored personal data, and the read k
 
 Validation errors are returned as `400` with problem details (`application/problem+json`) listing the invalid fields.
 Request bodies larger than 64 KB are rejected with `413` before they are read.
+`/api/requests` allows 60 requests per minute for each key (write, read, and requests without a valid key
+counted separately) and answers `429` above that. The limit is configurable with `SmartFlow__RateLimit__PermitLimit`.
 
 ## Testing
 
 | What | Command | Needs | Result (2026-12-01) |
 |---|---|---|---|
-| Unit and integration tests | `dotnet test` | .NET 10 SDK | 69/69 passed |
+| Unit and integration tests | `dotnet test` | .NET 10 SDK | 74/74 passed |
 | End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, read key in `.env` | 12/12 passed |
 | Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Running stack, model pulled | see below |
 

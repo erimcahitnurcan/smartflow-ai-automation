@@ -14,14 +14,23 @@ public sealed class ApiKeyEndpointFilter(string configurationKey) : IEndpointFil
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var configuration = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
-        var expectedKey = configuration[configurationKey];
-        var providedKey = context.HttpContext.Request.Headers[HeaderName].ToString();
 
-        if (string.IsNullOrEmpty(expectedKey) || !ApiKeyComparison.Matches(expectedKey, providedKey))
+        if (!HasValidKey(context.HttpContext, configuration, configurationKey))
         {
             return TypedResults.Unauthorized();
         }
 
         return await next(context);
+    }
+
+    /// <summary>
+    /// True when the request's X-Api-Key header matches the key stored under the configuration key.
+    /// Always false when that key is not configured (fail closed).
+    /// </summary>
+    public static bool HasValidKey(HttpContext httpContext, IConfiguration configuration, string configurationKey)
+    {
+        var expectedKey = configuration[configurationKey];
+        var providedKey = httpContext.Request.Headers[HeaderName].ToString();
+        return !string.IsNullOrEmpty(expectedKey) && ApiKeyComparison.Matches(expectedKey, providedKey);
     }
 }

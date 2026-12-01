@@ -46,6 +46,9 @@ public sealed class SmartFlowApiFactory : WebApplicationFactory<Program>
     /// <summary>The read API key the server is configured with. Empty string = not configured.</summary>
     public string ConfiguredReadApiKey { get; init; } = ReadApiKey;
 
+    /// <summary>Requests allowed per rate limit window. Null = use the API's default.</summary>
+    public int? ConfiguredRateLimit { get; init; }
+
     /// <summary>A controllable clock, so timestamps and ordering are deterministic.</summary>
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
 
@@ -54,6 +57,10 @@ public sealed class SmartFlowApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("SmartFlow:ApiKey", ConfiguredApiKey);
         builder.UseSetting("SmartFlow:ReadApiKey", ConfiguredReadApiKey);
         builder.UseSetting("ConnectionStrings:SmartFlow", ConnectionString);
+        if (ConfiguredRateLimit is not null)
+        {
+            builder.UseSetting("SmartFlow:RateLimit:PermitLimit", ConfiguredRateLimit.Value.ToString());
+        }
         builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Time));
     }
 
