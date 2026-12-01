@@ -37,5 +37,6 @@ public sealed class SmartFlowDbContext(DbContextOptions<SmartFlowDbContext> opti
         request.HasIndex(r => r.CreatedAtUtc);
         request.HasIndex(r => r.Category);
         request.HasIndex(r => r.Priority);
+        request.HasIndex(r => r.NeedsReview);
     }
 }

@@ -19,7 +19,7 @@ findings (`SF-nn`, [threat model](THREAT-MODEL.md)) or files.
 | API7 | Server Side Request Forgery | ✅ | The API makes no outgoing requests. The n8n workflow calls two fixed internal URLs (`http://ollama:11434`, `http://api:8080`); no URL is taken from the request. |
 | API8 | Security Misconfiguration | ⚠️ | Met: ports on `127.0.0.1` (SR-21), Ollama not published (SR-22), non-root container (SR-23), n8n telemetry off, generic error messages (SR-18). Accepted: no TLS (SF-10). Note: `AllowedHosts` is `*`, which is harmless here because the API builds no absolute URLs from the `Host` header. |
 | API9 | Improper Inventory Management | ✅ | All endpoints are documented in the README and [n8n/README.md](../../n8n/README.md); there is a single API version; the Ollama API is hidden unless explicitly opened for the evaluation (SR-22). |
-| API10 | Unsafe Consumption of APIs | ⚠️ | The LLM is treated as an untrusted API: schema-bound output, validated again by the API (SR-09); the Ollama call has a timeout. Accepted: prompt injection can still change category and priority (SF-08). |
+| API10 | Unsafe Consumption of APIs | ⚠️ | The LLM is treated as an untrusted API: schema-bound output, validated again by the API (SR-09); the Ollama call has a timeout. Requests that look like a prompt injection, or whose output contains a link or markup, are flagged with `needsReview` (SR-28). Accepted: a rephrased injection can still change category and priority unnoticed (SF-08). |
 
 ## Additional checks
 
@@ -33,7 +33,7 @@ findings (`SF-nn`, [threat model](THREAT-MODEL.md)) or files.
 | Static code analysis | ✅ | CodeQL default setup (C#, GitHub Actions): 0 alerts (2026-12-01) (SR-27) |
 | Leaked secrets | ✅ | GitHub secret scanning of the full history: 0 alerts; push protection on (SR-27) |
 | `main` protected | ✅ | Ruleset: pull request and passing CI required, no deletion or force push (SR-26) |
-| Security behaviour covered by automated tests | ✅ | 60 of the 74 .NET test cases (including the input validation cases) and 11 of the 17 smoke checks are referenced by the security requirements |
+| Security behaviour covered by automated tests | ✅ | 89 of the 103 .NET test cases (including the input validation cases) and 13 of the 19 smoke checks are referenced by the security requirements |
 | Threats modelled and decisions documented | ✅ | [Threat model](THREAT-MODEL.md): STRIDE, findings SF-01 to SF-12 with decisions |
 
 ## How to repeat this review

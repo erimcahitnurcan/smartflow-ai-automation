@@ -36,6 +36,9 @@ namespace SmartFlow.Api.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("NeedsReview")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("OriginalText")
                         .IsRequired()
                         .HasMaxLength(5000)
@@ -65,6 +68,8 @@ namespace SmartFlow.Api.Data.Migrations
                     b.HasIndex("Category");
 
                     b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("NeedsReview");
 
                     b.HasIndex("Priority");
 

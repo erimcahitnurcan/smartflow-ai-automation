@@ -15,4 +15,10 @@ public sealed class SupportRequest
     public required string SuggestedAction { get; set; }
     public required string ModelName { get; set; }
     public DateTime CreatedAtUtc { get; set; }
+
+    /// <summary>
+    /// Set by the API when the text looks like an instruction to the model or the model's answer contains
+    /// a link or markup (SF-08). The classification may then be manipulated; an agent should check it.
+    /// </summary>
+    public bool NeedsReview { get; set; }
 }

@@ -14,4 +14,5 @@ public sealed record SupportRequestResponse(
     string Summary,
     string SuggestedAction,
     string ModelName,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    bool NeedsReview);

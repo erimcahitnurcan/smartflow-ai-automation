@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartFlow.Api.Contracts;
 using SmartFlow.Api.Data;
 using SmartFlow.Api.Models;
+using SmartFlow.Api.Review;
 
 namespace SmartFlow.Api.Endpoints;
 
@@ -59,7 +60,10 @@ public static class SupportRequestEndpoints
             Summary = dto.Summary!,
             SuggestedAction = dto.SuggestedAction!,
             ModelName = dto.ModelName!,
-            CreatedAtUtc = time.GetUtcNow().UtcDateTime
+            CreatedAtUtc = time.GetUtcNow().UtcDateTime,
+            // Flags only; the classification is stored as the model returned it (SF-08).
+            NeedsReview = PromptInjectionDetector.LooksLikeInstruction(dto.OriginalText!)
+                || PromptInjectionDetector.HasSuspiciousOutput(dto.Summary!, dto.SuggestedAction!)
         };
 
         db.SupportRequests.Add(request);
@@ -80,6 +84,7 @@ public static class SupportRequestEndpoints
         SmartFlowDbContext db,
         RequestCategory? category,
         RequestPriority? priority,
+        bool? needsReview,
         CancellationToken cancellationToken,
         int page = 1,
         int pageSize = DefaultPageSize)
@@ -101,6 +106,10 @@ public static class SupportRequestEndpoints
         {
             query = query.Where(r => r.Priority == priority);
         }
+        if (needsReview is not null)
+        {
+            query = query.Where(r => r.NeedsReview == needsReview);
+        }
 
         // Filtering, counting, sorting and paging all run as SQL in the database.
         var totalCount = await query.CountAsync(cancellationToken);
@@ -116,7 +125,7 @@ public static class SupportRequestEndpoints
 
     private static SupportRequestResponse ToResponse(SupportRequest r) => new(
         r.Id, r.OriginalText, r.SenderEmail, r.Category, r.Priority,
-        r.Summary, r.SuggestedAction, r.ModelName, r.CreatedAtUtc);
+        r.Summary, r.SuggestedAction, r.ModelName, r.CreatedAtUtc, r.NeedsReview);
 
     // Runs the DataAnnotations rules of the DTO and returns errors keyed by camelCase JSON field name,
     // or null when the object is valid.
