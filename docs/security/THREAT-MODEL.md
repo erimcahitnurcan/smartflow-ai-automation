@@ -89,7 +89,7 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 | API write (TB3) | Mitigated (API key) | Mitigated (validation) | SF-11 | SF-02 | SF-03, SF-04 | – |
 | API read (TB4) | Mitigated (read key, SF-01) | – | SF-11 | Mitigated (read key, SF-01) | SF-04 | – |
 | Data stores | – | A1 | – | SF-06 | – | – |
-| Ollama port | SF-09 | – | – | – | SF-09 | – |
+| Ollama port | Mitigated (not published, SF-09) | – | – | – | Mitigated (SF-09) | – |
 | Transport | – | SF-10 | – | SF-10 | – | – |
 | Build and CI | – | SF-07 | – | – | – | SF-07 |
 
@@ -108,7 +108,7 @@ STRIDE groups threats into six types: **S**poofing (pretending to be someone els
 | SF-06 | n8n stores the data of every execution (request text, email, LLM answer) in its own database; by default for 14 days. | I | Low | Medium | **Fixed:** successful executions are not kept (`EXECUTIONS_DATA_SAVE_ON_SUCCESS=none`; n8n soft-deletes them at once and removes the data within about 1 hour 15 minutes), failed executions are kept 7 days for debugging. The smoke test checks that no successful execution is kept |
 | SF-07 | Supply chain: `aspnet:10.0` and `sdk:10.0` are floating tags, GitHub Actions are pinned by tag rather than commit SHA, and there are no automated dependency updates. | T, E | Low | Low | Partly fix (Dependabot); document the rest |
 | SF-08 | Prompt injection: text inside a request can change the classification. All three evaluated models followed an injected instruction (eval sample #13). The LLM has no tools, so the impact is limited to the classification fields. | T | Medium | Medium | Accept and document; output is schema-bound and re-validated |
-| SF-09 | Ollama is published on host port 11435 without authentication (needed only by the evaluation script). | S, D | Low | High | Fix (opt-in) |
+| SF-09 | Ollama is published on host port 11435 without authentication (needed only by the evaluation script). | S, D | Low | High | **Fixed:** no host port by default; `docker-compose.eval.yml` publishes it only while evaluating. The smoke test checks that the port is closed |
 | SF-10 | No TLS. The API key and personal data travel in plain HTTP. | T, I | Low | High | Accept for local use; documented in README |
 | SF-11 | No audit trail of who read or wrote which record; request logging is at `Warning` level. | R | Low | Medium | Accept for local use; document |
 

@@ -9,11 +9,16 @@ How the local LLM for SmartFlow was chosen.
 - Every model gets exactly the prompt and JSON schema the n8n workflow uses
   ([`prompts/`](../prompts)), with `temperature: 0` and Ollama structured outputs.
 - A result is *valid* when it passes the same rules the SmartFlow API enforces.
-- Run it yourself (stack running, models pulled):
+- Run it yourself (models pulled). Ollama has no host port by default; the eval override publishes it
+  on `127.0.0.1:11435` while you evaluate:
 
 ```powershell
+docker compose -f docker-compose.yml -f docker-compose.eval.yml up -d
 .\eval\Invoke-ClassificationEval.ps1 -Models qwen2.5:1.5b, qwen2.5:3b, llama3.2:3b
+docker compose up -d
 ```
+
+The last command closes the Ollama host port again.
 
 Per-sample results (including summaries) are in [`results/`](results).
 

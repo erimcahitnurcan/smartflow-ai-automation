@@ -10,6 +10,8 @@
 param(
     [string] $ApiUrl = 'http://localhost:8080',
     [string] $WebhookUrl = 'http://localhost:5678/webhook/support-request',
+    # Host port Ollama is published on only with docker-compose.eval.yml (SF-09).
+    [string] $OllamaHostUrl = 'http://localhost:11435',
     # Read API key for GET /api/requests. Defaults to $env:SMARTFLOW_READ_API_KEY, then to the value in .env.
     [string] $ReadApiKey,
     # Key for the n8n webhook (X-Webhook-Key). Defaults to $env:SMARTFLOW_WEBHOOK_KEY, then to the value in .env.
@@ -94,6 +96,12 @@ Test-Check 'API rejects writes without API key (401)' ($noKey.Status -eq 401) "s
 
 $readNoKey = Invoke-Json GET "$ApiUrl/api/requests"
 Test-Check 'API rejects reads without API key (401)' ($readNoKey.Status -eq 401) "status $($readNoKey.Status)"
+
+# --- Ollama: not published on the host by default, so the LLM can only be reached through the webhook (SF-09) ---
+$ollamaReachable = $true
+try { Invoke-WebRequest "$OllamaHostUrl/api/version" -UseBasicParsing -TimeoutSec 5 | Out-Null }
+catch { $ollamaReachable = $null -ne $_.Exception.Response }  # no HTTP response at all = port closed
+Test-Check 'Ollama is not reachable from the host' (-not $ollamaReachable) "$OllamaHostUrl answered; start the stack without docker-compose.eval.yml"
 
 # --- Webhook: requests without the right key are rejected by n8n before the workflow (and the LLM) runs ---
 # The body is invalid on purpose: without authentication it would be answered with 400 instead.

@@ -46,4 +46,6 @@ jobs:
           SMARTFLOW_API_KEY: ci-dummy
           SMARTFLOW_READ_API_KEY: ci-dummy
           N8N_ENCRYPTION_KEY: ci-dummy
-        run: docker compose config --quiet
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.eval.yml config --quiet

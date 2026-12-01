@@ -1,7 +1,8 @@
 # SmartFlow local stack.
 # Secrets are read from the ".env" file next to this file (copy it from ".env.example").
-# All ports are bound to 127.0.0.1: reachable from this computer only, not from the local network.
-# (Ollama and the GET endpoints have no authentication.)
+# All published ports are bound to 127.0.0.1: reachable from this computer only, not from the local network.
+# Ollama has no authentication and is therefore not published (see docker-compose.eval.yml).
+# Security findings referenced as SF-nn are described in docs/security/THREAT-MODEL.md.
 
 services:
   api:
@@ -50,11 +51,9 @@ services:
   ollama:
     # Local LLM server. Pinned version for reproducible results.
     image: ollama/ollama:0.40.18
-    ports:
-      # Exposed to the host for the evaluation script (eval/Invoke-ClassificationEval.ps1).
-      # Host port 11435 avoids a clash with a natively installed Ollama on 11434.
-      # Inside the Docker network n8n still uses http://ollama:11434.
-      - "127.0.0.1:11435:11434"
+    # No host port: n8n reaches Ollama at http://ollama:11434 inside the Docker network, and the LLM is only
+    # usable through the authenticated webhook (SF-09). The evaluation script needs host access; start the
+    # stack with docker-compose.eval.yml for that.
     environment:
       # Keep the model in memory for 30 minutes after the last request to avoid reload delays.
       OLLAMA_KEEP_ALIVE: "30m"

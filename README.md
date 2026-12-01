@@ -132,7 +132,7 @@ The model is pulled inside the Ollama container, so it does not interfere with a
 |---|---|
 | SmartFlow API | http://localhost:8080 (health: `/health`) |
 | n8n | http://localhost:5678 |
-| Ollama | http://localhost:11435 (host port; n8n uses `http://ollama:11434` inside Docker) |
+| Ollama | Not published on the host; n8n uses `http://ollama:11434` inside Docker (see [Model evaluation](#model-evaluation) for the opt-in host port) |
 
 **3. Set up n8n**
 
@@ -198,8 +198,8 @@ counted separately) and answers `429` above that. The limit is configurable with
 | What | Command | Needs | Result (2026-12-01) |
 |---|---|---|---|
 | Unit and integration tests | `dotnet test` | .NET 10 SDK | 74/74 passed |
-| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, keys in `.env` | 17/17 passed |
-| Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Running stack, model pulled | see below |
+| End-to-end smoke test | `.\scripts\smoke-test.ps1` | Running stack, model pulled, workflow published, keys in `.env` | 18/18 passed |
+| Model evaluation | `.\eval\Invoke-ClassificationEval.ps1 -Models llama3.2:3b` | Stack started with `docker-compose.eval.yml`, model pulled | see below |
 
 - The **.NET tests** cover input validation, API key protection, filtering and paging, persistence across an
   application restart with a real SQLite file, and that the prompt, schema and model inside the n8n workflow stay
@@ -212,6 +212,7 @@ counted separately) and answers `429` above that. The limit is configurable with
   PASS  API health returns 200
   PASS  API rejects writes without API key (401)
   PASS  API rejects reads without API key (401)
+  PASS  Ollama is not reachable from the host
   PASS  Webhook rejects requests without the webhook key (403)
   PASS  Webhook rejects a wrong webhook key (403)
   PASS  Webhook rejects bodies over 1 MB before the workflow runs
@@ -220,7 +221,7 @@ counted separately) and answers `429` above that. The limit is configurable with
   PASS  Priority is one of the three allowed values
   PASS  Model name is recorded
   PASS  Classified request is stored in the database
-        (Billing/High in 10.4s)
+        (Billing/High in 28.8s)
   PASS  n8n does not store successful executions
   PASS  Webhook rejects empty text with 400 and the expected message
   PASS  Webhook rejects missing text with 400 and the expected message
@@ -245,7 +246,8 @@ schema of the workflow, `temperature: 0`, CPU only (Intel i7-10510U, 16 GB RAM):
 | **llama3.2:3b** | 15/15 | **13/15** | **12/15** | **12/15** | 12.1 |
 
 `llama3.2:3b` was chosen: best accuracy at about the same speed as `qwen2.5:3b`.
-Method, per-sample results and limitations: [eval/README.md](eval/README.md).
+Method, per-sample results and limitations: [eval/README.md](eval/README.md). The evaluation talks to Ollama
+directly, so it needs the opt-in host port: `docker compose -f docker-compose.yml -f docker-compose.eval.yml up -d`.
 
 ## Project structure
 
