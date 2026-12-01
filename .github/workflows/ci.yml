@@ -40,6 +40,21 @@ jobs:
       - name: Build API image
         run: docker build --tag smartflow-api:ci .
 
+      - name: Scan API image for known vulnerabilities (Trivy)
+        # Fails on HIGH or CRITICAL vulnerabilities that already have a fix, in the OS packages of the base image
+        # and in the .NET packages. Unfixed vulnerabilities and lower severities do not block a merge.
+        # Pinned to the commit of trivy-action v0.36.0 (verified on aquasecurity/trivy-action master);
+        # Dependabot updates the pin. The Trivy version is pinned separately and must be updated by hand.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: smartflow-api:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          version: v0.76.2
+
       - name: API container starts and reports healthy
         # A successful build does not prove that the image runs: for example an ASP.NET Core runtime image
         # of a newer major version cannot start an app built for .NET 10. Dummy keys: only startup is checked.
