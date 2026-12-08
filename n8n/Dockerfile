@@ -6,7 +6,7 @@
 
 # The n8n image has no package manager (apk-tools is removed), so a static apk is borrowed
 # from Alpine for the build only. It is not copied into the final image.
-FROM alpine:3.24 AS apk
+FROM alpine:3.25 AS apk
 RUN apk add --no-cache apk-tools-static
 
 # Docker Hub name of the official image (same digest as docker.n8n.io/n8nio/n8n:3.4.1),
