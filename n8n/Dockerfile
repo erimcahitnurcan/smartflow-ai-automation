@@ -11,7 +11,7 @@ RUN apk add --no-cache apk-tools-static
 
 # Docker Hub name of the official image (same digest as docker.n8n.io/n8nio/n8n:3.4.1),
 # because Dependabot can look up new tags there.
-FROM n8nio/n8n:3.4.1
+FROM n8nio/n8n:3.5.3
 
 USER root
 
